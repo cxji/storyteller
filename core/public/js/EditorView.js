@@ -60,6 +60,11 @@ class EditorView extends HTMLElement {
     playbackControls.updateForAddEditDeleteComment();
   }
 
+  updateForViewerMarkers() {
+    const playbackControls = this.shadowRoot.querySelector('st-playback-controls');
+    playbackControls.updateForViewerMarkers();
+  }
+
   updateForFileSelected() {
     const aceEditor = this.shadowRoot.querySelector('st-ace-editor');
     aceEditor.updateForPlaybackMovement();

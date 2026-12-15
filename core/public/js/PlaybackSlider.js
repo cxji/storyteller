@@ -70,6 +70,21 @@ class PlaybackSlider extends HTMLElement {
           opacity: 1.0;
         }
 
+        .viewerMarker {
+          width: 2px;
+          background-color: inherit;
+          position: absolute;
+          top: -14px;
+          height: 28px;
+          border-left: 2px solid #E6B800;
+          opacity: .8;
+          cursor: pointer;
+        }
+
+        .viewerMarker:hover {
+          opacity: 1.0;
+        }
+
         .pips {
           position: relative; 
           width: calc(100% - ${this.totalThumbWidth}px); /* room for 1/2 thumb on each side */
@@ -90,6 +105,10 @@ class PlaybackSlider extends HTMLElement {
     const commentMarkers = this.shadowRoot.querySelectorAll('.commentMarker');
     commentMarkers.forEach(commentMarker => {
       commentMarker.removeEventListener('click', this.addPipEventHandler);
+    });
+    const viewerMarkers = this.shadowRoot.querySelectorAll('.viewerMarker');
+    viewerMarkers.forEach(viewerMarker => {
+      viewerMarker.removeEventListener('click', this.addPipEventHandler);
     });
   }
 
@@ -117,6 +136,41 @@ class PlaybackSlider extends HTMLElement {
       commentMarker.setAttribute('style', `left: ${percentageOffset >= 0 ? percentageOffset : 0.0}%`);
       commentMarker.addEventListener('click', this.addPipEventHandler);
       pips.appendChild(commentMarker);
+    });
+
+    //add the viewer's personal markers (stored per-viewer in local storage)
+    this.buildViewerMarkerPips(pips);
+  }
+
+  buildViewerMarkerPips(pips) {
+    //the viewer markers are stored in the globally-available local storage manager
+    const storage = window.storytellerLocalStorage;
+    if(!storage) {
+      return;
+    }
+
+    const markers = storage.getMarkers();
+    Object.keys(markers).forEach(eventId => {
+      //find where this marked event falls in the sequence of events
+      const eventIndex = this.playbackEngine.eventIndexById[eventId];
+      //skip markers whose event is no longer present
+      if(eventIndex === undefined) {
+        return;
+      }
+
+      //calculate the percentage offset the same way comment markers are placed
+      const percentageOffset = ((eventIndex - this.playbackEngine.firstRelevantEventIndex + 1) / (this.playbackEngine.numRelevantEvents)) * 100.0;
+
+      const viewerMarker = document.createElement('div');
+      viewerMarker.innerHTML = '&nbsp;';
+      viewerMarker.setAttribute('data-pos', eventIndex);
+      viewerMarker.classList.add('viewerMarker');
+      //show the label (and a hint to remove) on hover
+      const label = markers[eventId].label;
+      viewerMarker.setAttribute('title', (label ? `${label}\n` : '') + 'Your marker — click to jump here');
+      viewerMarker.setAttribute('style', `left: ${percentageOffset >= 0 ? percentageOffset : 0.0}%`);
+      viewerMarker.addEventListener('click', this.addPipEventHandler);
+      pips.appendChild(viewerMarker);
     });
   }
 

@@ -216,6 +216,12 @@ class CodeView extends HTMLElement {
       event.preventDefault();
     });
 
+    //drop (or remove) a personal marker at the current position
+    this.shadowRoot.addEventListener('add-viewer-marker-click', event => {
+      this.toggleViewerMarker();
+      event.preventDefault();
+    });
+
     //slider has changed
     this.shadowRoot.addEventListener('slide-to-position', event => {
       this.sliderUpdate(event.detail.newPosition);
@@ -586,8 +592,12 @@ class CodeView extends HTMLElement {
 
   //interval function used to animate the events during a playback when the play button is pressed
   playNextEvent = () => {
-    //move forward one step
-    this.playbackEngine.stepForward(1);
+    //reveal a whole instantaneous change (a paste or AI-generated block) at
+    //once instead of character-by-character; normal typing stays at one step
+    const batchSize = this.playbackEngine.getInstantBatchSize();
+
+    //move forward by the size of the batch
+    this.playbackEngine.stepForward(batchSize);
 
     //update
     this.updateForPlaybackMovement();
@@ -637,6 +647,43 @@ class CodeView extends HTMLElement {
     //update 
     this.updateForPlaybackMovement();
     this.updateForCommentSelected();
+  }
+
+  //drops a personal marker at the current playback position, or removes it if
+  //one is already there (so the viewer can jump straight back to this point)
+  toggleViewerMarker = () => {
+    //the per-viewer local storage manager is made globally available by the app
+    const storage = window.storytellerLocalStorage;
+    if(!storage) {
+      return;
+    }
+
+    //pause so the marker lands exactly where the viewer is looking
+    this.pausePlayback(true);
+
+    //the event id at the current position (survives comment re-indexing)
+    const events = this.playbackEngine.playbackData.events;
+    const currentEvent = events[this.playbackEngine.currentEventIndex];
+    if(!currentEvent) {
+      return;
+    }
+    const currentEventId = currentEvent.id;
+
+    //toggle: remove an existing marker here, otherwise add one (optional label)
+    if(storage.getMarker(currentEventId)) {
+      storage.deleteMarker(currentEventId);
+    } else {
+      const label = window.prompt('Marker label (optional) — a note about this point:', '');
+      //a null label means the viewer cancelled, so do not add a marker
+      if(label === null) {
+        return;
+      }
+      storage.saveMarker(currentEventId, label);
+    }
+
+    //refresh the slider so the marker pips update
+    const editorView = this.shadowRoot.querySelector('st-editor-view');
+    editorView.updateForViewerMarkers();
   }
 
   //used when the user clicks the button to move to the next comment

@@ -81,6 +81,14 @@ class PlaybackControls extends HTMLElement {
         </svg>
       </button>
 
+      <button id="addMarkerButton" type="button" class="playbackButton" title="Drop a marker at this point (so you can jump back to it later)">
+        <!-- icon url: https://icons.getbootstrap.com/icons/bookmark-plus/ -->
+        <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" fill="currentColor" class="bi bi-bookmark-plus" viewBox="0 0 16 16">
+          <path d="M2 2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v13.5a.5.5 0 0 1-.74.439L8 13.069l-5.26 2.87A.5.5 0 0 1 2 15.5V2zm2-1a1 1 0 0 0-1 1v12.566l4.26-2.323a.5.5 0 0 1 .48 0L12 14.566V2a1 1 0 0 0-1-1H4z"/>
+          <path d="M8 4a.5.5 0 0 1 .5.5V6H10a.5.5 0 0 1 0 1H8.5v1.5a.5.5 0 0 1-1 0V7H6a.5.5 0 0 1 0-1h1.5V4.5A.5.5 0 0 1 8 4z"/>
+        </svg>
+      </button>
+
       <div class="devAvatars"></div>`;
 
     return template.content.cloneNode(true);
@@ -98,6 +106,9 @@ class PlaybackControls extends HTMLElement {
 
     const pauseButton = this.shadowRoot.querySelector('#pauseButton');
     pauseButton.addEventListener('click', this.pauseClicked);
+
+    const addMarkerButton = this.shadowRoot.querySelector('#addMarkerButton');
+    addMarkerButton.addEventListener('click', this.addMarkerClicked);
 
     const devAvatars = this.shadowRoot.querySelector('.devAvatars');
 
@@ -132,6 +143,9 @@ class PlaybackControls extends HTMLElement {
 
     const goToNextCommentButton = this.shadowRoot.querySelector('#goToNextCommentButton');
     goToNextCommentButton.removeEventListener('click', this.sendEventNextCommentClick);
+
+    const addMarkerButton = this.shadowRoot.querySelector('#addMarkerButton');
+    addMarkerButton.removeEventListener('click', this.addMarkerClicked);
   }
 
   playClicked = () => {
@@ -140,6 +154,10 @@ class PlaybackControls extends HTMLElement {
 
   pauseClicked = () => {
     this.sendEventPauseClick();
+  }
+
+  addMarkerClicked = () => {
+    this.sendEventAddMarkerClick();
   }
   
   updateForPlaybackMovement() {
@@ -154,6 +172,11 @@ class PlaybackControls extends HTMLElement {
   }
 
   updateForAddEditDeleteComment() {
+    this.buildPlaybackSlider();
+  }
+
+  updateForViewerMarkers() {
+    //rebuild the slider so the viewer's marker pips are refreshed
     this.buildPlaybackSlider();
   }
 
@@ -234,9 +257,17 @@ class PlaybackControls extends HTMLElement {
   }
 
   sendEventNextCommentClick() {
-    const event = new CustomEvent('next-comment-button-click', { 
-      bubbles: true, 
-      composed: true 
+    const event = new CustomEvent('next-comment-button-click', {
+      bubbles: true,
+      composed: true
+    });
+    this.dispatchEvent(event);
+  }
+
+  sendEventAddMarkerClick() {
+    const event = new CustomEvent('add-viewer-marker-click', {
+      bubbles: true,
+      composed: true
     });
     this.dispatchEvent(event);
   }

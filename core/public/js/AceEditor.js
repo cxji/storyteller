@@ -12,6 +12,8 @@ class AceEditor extends HTMLElement {
     this.markers = [];
     this.selectedCodeBlockMarkerIds = [];
     this.newCodeMarkerIds = [];
+    this.externalPasteMarkerIds = [];
+    this.externalPasteLineNumbers = [];
     this.surroundingTextMarker = null;
     this.linesAboveSelection = 0;
     this.linesBelowSelection = 0;
@@ -66,6 +68,19 @@ class AceEditor extends HTMLElement {
           border-bottom-color: rgb(33, 130, 36);
           border-bottom-left-radius: 0px;
           border-bottom-right-radius: 0px;
+        }
+
+        .externalPasteHighlight {
+          position: absolute;
+          z-index: 9;
+          background-color: rgba(173, 127, 219, 0.22);
+          border-bottom: 2px dotted rgb(173, 127, 219);
+        }
+
+        .externalPasteOnLine {
+          color: rgb(173, 127, 219);
+          font-weight: bold;
+          background-color: rgb(52, 52, 52);
         }
 
         .insertOnLine {
@@ -211,6 +226,11 @@ class AceEditor extends HTMLElement {
     //store for later
     this.aceEditor = aceEditor;
 
+    //re-tokenize the viewport whenever the editor is scrolled so multi-line
+    //constructs (e.g. python """ docstrings) stay correctly highlighted even
+    //when their opening delimiter is scrolled above the top of the screen
+    this.aceEditor.renderer.on('afterRender', this.forceViewportTokenization);
+
     //update the editor with the initial file contents
     this.updateForPlaybackMovement();
 
@@ -226,8 +246,12 @@ class AceEditor extends HTMLElement {
   }
 
   disconnectedCallback() {
+    //stop re-tokenizing on scroll when this editor goes away
+    if(this.aceEditor) {
+      this.aceEditor.renderer.off('afterRender', this.forceViewportTokenization);
+    }
   }
-  
+
   updateForCommentSelected() {
     //highlight any selected code from the selected comment
     this.addSelectedCodeAndSurroundingTextMarkers();
@@ -284,8 +308,54 @@ class AceEditor extends HTMLElement {
       //go through the markers and highlight them
       this.addChangedCodeMarkers();
     }
+    //make sure the viewport is correctly tokenized after loading new contents
+    this.forceViewportTokenization();
     //if there is an active search highlight the code
     this.highlightSearch();
+  }
+
+  //Ace tokenizes lazily from the top of the file, carrying state (like being
+  //inside a python triple-quoted string) from one line to the next. When the
+  //editor is scrolled so that the opening delimiter is above the viewport, the
+  //visible rows can be drawn with the wrong (default) state. This walks the
+  //tokenizer from row 0 down to the bottom of the viewport so the carried-over
+  //state is always correct, then redraws if anything actually changed.
+  forceViewportTokenization = () => {
+    //avoid re-entering from the redraw below
+    if(this.isTokenizing || !this.aceEditor) {
+      return;
+    }
+    const session = this.aceEditor.getSession();
+    const bgTokenizer = session.bgTokenizer;
+    if(!bgTokenizer) {
+      return;
+    }
+
+    //the last row drawn in the viewport (clamped to the document length)
+    const lastVisibleRow = Math.min(
+      this.aceEditor.renderer.getLastVisibleRow(),
+      session.getLength() - 1
+    );
+
+    //tokenize every row from the top down to the bottom of the viewport in
+    //order; when a line's state changes it invalidates the next line's cached
+    //tokens, so the correction cascades down through the visible rows
+    let recomputed = false;
+    for(let row = 0;row <= lastVisibleRow;row++) {
+      //a null cache entry means this row still needs to be (re)tokenized
+      if(bgTokenizer.lines[row] == null) {
+        recomputed = true;
+      }
+      bgTokenizer.getTokens(row);
+    }
+
+    //if any visible row's tokens were (re)built, redraw the text once so the
+    //correct highlighting is actually shown (guarded against recursion)
+    if(recomputed) {
+      this.isTokenizing = true;
+      this.aceEditor.renderer.updateText();
+      this.isTokenizing = false;
+    }
   }
 
   scrollTo(scrollToLine, scrollToColumn) {
@@ -382,6 +452,7 @@ class AceEditor extends HTMLElement {
     this.clearInsertLineMarkers();
     this.clearDeleteLineMarkers();
     this.clearNewCodeMarkers();
+    this.clearExternalPasteMarkers();
 
     //highlight changes in the line numbers
     this.addInsertLineMarkers();
@@ -389,6 +460,47 @@ class AceEditor extends HTMLElement {
 
     //highlight the new code
     this.addNewCodeMarkers();
+
+    //highlight code pasted/generated from outside the playback
+    this.addExternalPasteMarkers();
+  }
+
+  addExternalPasteMarkers() {
+    //get the ranges of external paste / AI-generated code in the active file
+    const externalPasteMarkers = this.playbackEngine.getExternalPasteMarkers();
+
+    const lineNumbers = new Set();
+    externalPasteMarkers.forEach(marker => {
+      //highlight the pasted characters
+      const aceRange = new AceRange(marker.startRow, marker.startColumn, marker.endRow, marker.endColumn);
+      const markerId = this.aceEditor.getSession().addMarker(aceRange, 'externalPasteHighlight', 'text', true);
+      this.externalPasteMarkerIds.push(markerId);
+
+      //collect the affected line numbers for a gutter decoration
+      for(let lineNumber = marker.startRow;lineNumber <= marker.endRow;lineNumber++) {
+        lineNumbers.add(lineNumber);
+      }
+    });
+
+    //decorate the gutter so pasted code is visible even while playing/scrolling
+    lineNumbers.forEach(lineNumber => {
+      this.aceEditor.getSession().addGutterDecoration(lineNumber, 'externalPasteOnLine');
+      this.externalPasteLineNumbers.push(lineNumber);
+    });
+  }
+
+  clearExternalPasteMarkers() {
+    //remove the highlight markers
+    this.externalPasteMarkerIds.forEach(markerId => {
+      this.aceEditor.getSession().removeMarker(markerId);
+    });
+    this.externalPasteMarkerIds = [];
+
+    //remove the gutter decorations
+    this.externalPasteLineNumbers.forEach(lineNumber => {
+      this.aceEditor.getSession().removeGutterDecoration(lineNumber, 'externalPasteOnLine');
+    });
+    this.externalPasteLineNumbers = [];
   }
 
   addSelectedCodeAndSurroundingTextMarkers() {

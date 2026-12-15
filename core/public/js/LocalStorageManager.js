@@ -344,6 +344,82 @@ class LocalStorageManager {
   }
 
   // ============================================
+  // Viewer Marker Methods
+  // ============================================
+  // Viewer markers are personal, persistent bookmarks a viewer drops on the
+  // playback so they can jump straight to a point (e.g. to talk about it).
+  // They are stored per-viewer/per-playback and are keyed by the event id at
+  // the marked position so they survive comment add/remove re-indexing.
+
+  /**
+   * Get all viewer markers for this playback, keyed by event id
+   */
+  getMarkers() {
+    return this.getData('markers') || {};
+  }
+
+  /**
+   * Get the viewer marker at a specific event id (or null)
+   */
+  getMarker(eventId) {
+    const markers = this.getMarkers();
+    return markers[eventId] || null;
+  }
+
+  /**
+   * Add or update a viewer marker at an event id. Returns the saved marker.
+   */
+  saveMarker(eventId, label) {
+    const markers = this.getMarkers();
+    const now = Date.now();
+    markers[eventId] = {
+      eventId: eventId,
+      label: (label || '').trim(),
+      timestamp: markers[eventId]?.timestamp || now,
+      lastEdited: now
+    };
+    this.setData('markers', markers);
+    return markers[eventId];
+  }
+
+  /**
+   * Delete the viewer marker at an event id
+   */
+  deleteMarker(eventId) {
+    const markers = this.getMarkers();
+    delete markers[eventId];
+    return this.setData('markers', markers);
+  }
+
+  /**
+   * Toggle a viewer marker at an event id. Returns true if one now exists,
+   * false if it was removed.
+   */
+  toggleMarker(eventId, label) {
+    const markers = this.getMarkers();
+    if (markers[eventId]) {
+      this.deleteMarker(eventId);
+      return false;
+    }
+    this.saveMarker(eventId, label);
+    return true;
+  }
+
+  /**
+   * Get the count of viewer markers
+   */
+  getMarkersCount() {
+    return Object.keys(this.getMarkers()).length;
+  }
+
+  /**
+   * Clear all viewer markers
+   */
+  clearMarkers() {
+    return this.setData('markers', {});
+  }
+
+  // ============================================
   // Question History Methods
   // ============================================
 
@@ -612,6 +688,7 @@ class LocalStorageManager {
   clearAllData() {
     this.clearProgress();
     this.clearNotes();
+    this.clearMarkers();
     this.clearQuestionHistory();
     this.clearAIQuestions();
   }

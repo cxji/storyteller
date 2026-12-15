@@ -2,7 +2,17 @@ class PlaybackEngine {
   constructor(playbackData, startingCommentIndex, startingEventIndex) {
     //playback data
     this.playbackData = playbackData;
-    
+
+    //build a lookup from event id to event and to its position in the
+    //events array (used to resolve pasted/AI code and marker positions)
+    this.eventsById = {};
+    this.eventIndexById = {};
+    for(let i = 0;i < this.playbackData.events.length;i++) {
+      const event = this.playbackData.events[i];
+      this.eventsById[event.id] = event;
+      this.eventIndexById[event.id] = i;
+    }
+
     //the state of all the files in the playback as it progresses
     this.editorState = new EditorState();
 
@@ -656,6 +666,93 @@ class PlaybackEngine {
       newCodeMarkers = this.newCodeMarkerGenerator.getData(this.activeFileId);
     }
     return newCodeMarkers;
+  }
+
+  //Returns how many events, starting with the next one to be played, were part
+  //of a single instantaneous change (a paste or an AI/autocomplete block). All
+  //of the characters in one editor change share a timestamp, file, author, and
+  //type, so they should be revealed together rather than one-by-one.
+  getInstantBatchSize() {
+    //the next event that would be played
+    const nextIndex = this.currentEventIndex + 1;
+
+    //nothing left to play
+    if(nextIndex >= this.playbackData.events.length) {
+      return 1;
+    }
+
+    const firstEvent = this.playbackData.events[nextIndex];
+
+    //only collapse runs of text changes (not file/directory operations)
+    if(firstEvent.type !== 'INSERT' && firstEvent.type !== 'DELETE') {
+      return 1;
+    }
+
+    //a single typed character has its own timestamp, so this stays at 1 for
+    //normal typing and only grows for pastes/AI blocks
+    let batchSize = 1;
+    for(let i = nextIndex + 1;i < this.playbackData.events.length;i++) {
+      const event = this.playbackData.events[i];
+
+      //stop before any event that has a comment so the playback still pauses there
+      if(this.playbackData.comments[event.id]) {
+        break;
+      }
+
+      //part of the same instantaneous change?
+      if(event.type === firstEvent.type &&
+         event.timestamp === firstEvent.timestamp &&
+         event.fileId === firstEvent.fileId &&
+         event.createdByDevGroupId === firstEvent.createdByDevGroupId) {
+        batchSize++;
+      } else {
+        break;
+      }
+    }
+    return batchSize;
+  }
+
+  //Returns true if the given INSERT event's character came from outside the
+  //playback (an external copy/paste or AI-generated code). Internal copy/paste
+  //stores the original event's id; external paste stores the literal 'other'.
+  isExternalPasteEvent(event) {
+    return !!(event && event.type === 'INSERT' && event.pastedEventId === 'other');
+  }
+
+  //Builds the ranges of externally-pasted / AI-generated code currently visible
+  //in the active file so the editor can mark them. Returns an array of
+  //{ startRow, startColumn, endRow, endColumn } (0-based, Ace coordinates).
+  getExternalPasteMarkers() {
+    const markers = [];
+    if(!this.activeFileId) {
+      return markers;
+    }
+
+    //the 2D array of event ids making up the active file's current contents
+    const fileEvents = this.editorState.filesEvents[this.activeFileId];
+    if(!fileEvents) {
+      return markers;
+    }
+
+    //walk the file row by row, grouping consecutive external-paste characters
+    for(let row = 0;row < fileEvents.length;row++) {
+      let runStart = -1;
+      for(let col = 0;col <= fileEvents[row].length;col++) {
+        const eventId = col < fileEvents[row].length ? fileEvents[row][col] : null;
+        const event = eventId ? this.eventsById[eventId] : null;
+        const isExternal = this.isExternalPasteEvent(event);
+
+        if(isExternal && runStart === -1) {
+          //start of a new run
+          runStart = col;
+        } else if(!isExternal && runStart !== -1) {
+          //end of a run (exclusive end column, which is how Ace ranges work)
+          markers.push({ startRow: row, startColumn: runStart, endRow: row, endColumn: col });
+          runStart = -1;
+        }
+      }
+    }
+    return markers;
   }
 
   getAllFiles() {

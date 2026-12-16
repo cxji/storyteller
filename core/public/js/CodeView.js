@@ -615,8 +615,8 @@ class CodeView extends HTMLElement {
     //make sure playback is paused
     this.pausePlayback(true);
     
-    //move backward one step
-    this.playbackEngine.stepBackward(1);
+    //move backward one step (a whole paste/AI block counts as one step)
+    this.playbackEngine.stepToEventNumber(this.playbackEngine.getPreviousStopEventIndex());
     
     //update
     this.updateForPlaybackMovement();
@@ -628,8 +628,8 @@ class CodeView extends HTMLElement {
     //make sure playback is paused
     this.pausePlayback(true);
 
-    //move to the new position
-    this.playbackEngine.stepToEventNumber(newPosition);
+    //move to the new position (the slider only offers positions at the end of a change)
+    this.playbackEngine.stepToEventNumber(Number(newPosition));
 
     //update
     this.updateForPlaybackMovement();

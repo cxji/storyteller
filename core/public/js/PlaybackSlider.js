@@ -114,9 +114,13 @@ class PlaybackSlider extends HTMLElement {
 
   buildSliderAndPips() {
     const slider = this.shadowRoot.querySelector('.slider');
-    slider.setAttribute('min', this.playbackEngine.firstRelevantEventIndex - 1);
-    slider.setAttribute('max', this.playbackEngine.playbackData.events.length - 1);
-    slider.value = this.playbackEngine.currentEventIndex;
+    //the slider moves between stops (the end of each change, so a paste is a
+    //single position), not between individual characters
+    slider.setAttribute('min', 0);
+    slider.setAttribute('max', this.playbackEngine.getStops().length - 1);
+    slider.value = this.playbackEngine.stopIndexForEvent(this.playbackEngine.currentEventIndex);
+    //make sure the listener is only attached once when the slider is rebuilt
+    slider.removeEventListener('input', this.sliderMoved);
     slider.addEventListener('input', this.sliderMoved);
 
     const pips = this.shadowRoot.querySelector('.pips');
@@ -126,7 +130,7 @@ class PlaybackSlider extends HTMLElement {
     const commentGroupEventPosisitons = this.playbackEngine.commentInfo.commentGroupPositions;
     commentGroupEventPosisitons.forEach(pos => {
       //calculate the percentage offset for every comment
-      const percentageOffset = ((pos - this.playbackEngine.firstRelevantEventIndex + 1) / (this.playbackEngine.numRelevantEvents)) * 100.0;
+      const percentageOffset = this.getPercentageOffset(pos);
       const commentMarker = document.createElement('div');
       commentMarker.innerHTML = '&nbsp;'
       commentMarker.setAttribute('data-pos', pos);
@@ -140,6 +144,16 @@ class PlaybackSlider extends HTMLElement {
 
     //add the viewer's personal markers (stored per-viewer in local storage)
     this.buildViewerMarkerPips(pips);
+  }
+
+  //where an event falls along the slider (as a percentage), based on the
+  //slider stop that reveals it
+  getPercentageOffset(eventIndex) {
+    const lastStop = this.playbackEngine.getStops().length - 1;
+    if(lastStop <= 0) {
+      return 0.0;
+    }
+    return (this.playbackEngine.stopIndexForEvent(eventIndex) / lastStop) * 100.0;
   }
 
   buildViewerMarkerPips(pips) {
@@ -159,7 +173,7 @@ class PlaybackSlider extends HTMLElement {
       }
 
       //calculate the percentage offset the same way comment markers are placed
-      const percentageOffset = ((eventIndex - this.playbackEngine.firstRelevantEventIndex + 1) / (this.playbackEngine.numRelevantEvents)) * 100.0;
+      const percentageOffset = this.getPercentageOffset(eventIndex);
 
       const viewerMarker = document.createElement('div');
       viewerMarker.innerHTML = '&nbsp;';
@@ -176,15 +190,17 @@ class PlaybackSlider extends HTMLElement {
 
   addPipEventHandler = event => {
     const slider = this.shadowRoot.querySelector('.slider');
-    const commentPosition = event.target.getAttribute('data-pos');
-    slider.value = commentPosition;
-    this.sendEventSliderClick(commentPosition);
+    //a marker may sit in the middle of a change so go to the stop that reveals it
+    const stopIndex = this.playbackEngine.stopIndexForEvent(Number(event.target.getAttribute('data-pos')));
+    slider.value = stopIndex;
+    this.sendEventSliderClick(this.playbackEngine.eventIndexForStop(stopIndex));
     event.preventDefault();
     event.stopPropagation();
   }
 
   sliderMoved = event => {
-    const newPosition = event.target.value;
+    //translate the slider stop to the event index it represents
+    const newPosition = this.playbackEngine.eventIndexForStop(Number(event.target.value));
     this.sendEventSliderClick(newPosition);
   }
 
@@ -196,8 +212,9 @@ class PlaybackSlider extends HTMLElement {
     } else { //the comment groups have not changed
       const slider = this.shadowRoot.querySelector('.slider');
       //if the playback has moved update the slider
-      if(slider.value !== this.playbackEngine.currentEventIndex) {
-        slider.value = this.playbackEngine.currentEventIndex;
+      const stopIndex = this.playbackEngine.stopIndexForEvent(this.playbackEngine.currentEventIndex);
+      if(Number(slider.value) !== stopIndex) {
+        slider.value = stopIndex;
       }
     }
   }

@@ -110,7 +110,9 @@ function handleDelete(deleteEvent) {
     if (isInStorytellerDir(deletedPath)) return;
     
     // Look for a pending create that could be paired with this delete
-    const matchedCreatePath = findMatchingCreate();
+    // Only a delete of a path we track can be the source of a move/rename.
+    // Otherwise an unrelated delete (temp file, ignored file) would swallow a new file's create.
+    const matchedCreatePath = isTrackedPath(deletedPath) ? findMatchingCreate() : null;
     
     //if there is a matching create event, then it's a move/rename
     if (matchedCreatePath) {
@@ -120,7 +122,10 @@ function handleDelete(deleteEvent) {
         clearTimeout(data.timeout);
         pendingCreates.delete(matchedCreatePath);
         //process the move/rename by creating a new filesystem event
-        processMoveOrRename(deletedPath, matchedCreatePath);
+        if (!processMoveOrRename(deletedPath, matchedCreatePath)) {
+            //move/rename failed, so record the destination as a new file instead of losing it
+            processRealCreate(matchedCreatePath);
+        }
     } else { //there is no matching create event
         //this is a real delete
         processRealDelete(deletedPath);
@@ -206,9 +211,28 @@ function processMoveOrRename(oldPath, newPath) {
                 sharedState.projectManager.moveDirectory(oldPath, newPath);
             }
         }
+        return true;
     } catch (err) {
         console.error('Error processing move/rename:', err);
+        return false;
     }
+}
+
+/**
+ * Checks whether Storyteller currently tracks a file or directory at this path
+ */
+function isTrackedPath(p) {
+    const pm = sharedState.projectManager;
+    const fsm = pm.fileSystemManager;
+    try {
+        fsm.getFileInfoFromFilePath(pm.pathHelper.normalizeFilePath(p));
+        return true;
+    } catch (e) { /* not a tracked file */ }
+    try {
+        fsm.getDirInfoFromDirPath(pm.pathHelper.normalizeDirPath(p));
+        return true;
+    } catch (e) { /* not a tracked directory */ }
+    return false;
 }
 
 /**

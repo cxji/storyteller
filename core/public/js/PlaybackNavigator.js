@@ -67,6 +67,7 @@ class PlaybackNavigator extends HTMLElement {
         <span>
           <button class="tabLink comments activeTab">Comments</button>
           <button class="tabLink fileSystem">File&nbsp;System</button>
+          <button class="tabLink pastes" title="Code that came from outside the playback">Pasted&nbsp;Code</button>
         </span>
         <st-options-menu></st-options-menu>
       </div>
@@ -89,6 +90,10 @@ class PlaybackNavigator extends HTMLElement {
     const fileSystemNavigator = new FileSystemNavigator(this.playbackEngine);
     fileSystemNavigator.classList.add('inactive');
     subNavigatorsTab.appendChild(fileSystemNavigator);
+
+    const pasteNavigator = new PasteNavigator(this.playbackEngine);
+    pasteNavigator.classList.add('inactive');
+    subNavigatorsTab.appendChild(pasteNavigator);
   }
 
   disconnectedCallback() {
@@ -109,23 +114,17 @@ class PlaybackNavigator extends HTMLElement {
       //make the clicked tab active
       event.target.classList.add('activeTab');
 
-      //get each of the subnavigators
-      const commentNavigator = this.shadowRoot.querySelector('st-comment-navigator');
-      const fileSystemNavigator = this.shadowRoot.querySelector('st-file-system-navigator');
-
-      //remove the old classes
-      commentNavigator.classList.remove('inactive');
-      fileSystemNavigator.classList.remove('inactive');
-
-      //selected comment navigator
-      if(event.target.classList.contains('comments')) {
-        //make the fs inactive
-        fileSystemNavigator.classList.add('inactive');
-        this.activeTab = 'comments';
-      } else if(event.target.classList.contains('fileSystem')) {
-        //make the comments inactive
-        commentNavigator.classList.add('inactive');
-        this.activeTab = 'fileSystem';
+      //show only the navigator for the clicked tab
+      const navigators = {
+        comments: this.shadowRoot.querySelector('st-comment-navigator'),
+        fileSystem: this.shadowRoot.querySelector('st-file-system-navigator'),
+        pastes: this.shadowRoot.querySelector('st-paste-navigator')
+      };
+      for(const tabName in navigators) {
+        navigators[tabName].classList.toggle('inactive', !event.target.classList.contains(tabName));
+        if(event.target.classList.contains(tabName)) {
+          this.activeTab = tabName;
+        }
       }
       //show the latest changes
       this.updateForPlaybackMovement();
@@ -142,6 +141,9 @@ class PlaybackNavigator extends HTMLElement {
     if(this.activeTab === 'fileSystem') {
       const fileSystemNavigator = this.shadowRoot.querySelector('st-file-system-navigator');
       fileSystemNavigator.updateForPlaybackMovement();
+    } else if(this.activeTab === 'pastes') { //the pasted code tab is open
+      const pasteNavigator = this.shadowRoot.querySelector('st-paste-navigator');
+      pasteNavigator.updateForPlaybackMovement();
     }
   }
 

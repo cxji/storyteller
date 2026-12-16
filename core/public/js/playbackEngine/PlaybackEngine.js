@@ -13,6 +13,10 @@ class PlaybackEngine {
       this.eventIndexById[event.id] = i;
     }
 
+    //group events into instantaneous changes (pastes, AI blocks, dropped-in files)
+    this.stopsCache = null;
+    this.buildInstantRuns();
+
     //the state of all the files in the playback as it progresses
     this.editorState = new EditorState();
 
@@ -455,6 +459,9 @@ class PlaybackEngine {
   }
 
   updateCommentInfo() {
+    //comments decide where playback stops, so the stops must be rebuilt
+    this.stopsCache = null;
+
     //clear out any old data
     this.commentInfo = {
       totalNumberOfComments: 0,
@@ -668,55 +675,164 @@ class PlaybackEngine {
     return newCodeMarkers;
   }
 
-  //Returns how many events, starting with the next one to be played, were part
-  //of a single instantaneous change (a paste or an AI/autocomplete block). All
-  //of the characters in one editor change share a timestamp, file, author, and
-  //type, so they should be revealed together rather than one-by-one.
-  getInstantBatchSize() {
-    //the next event that would be played
-    const nextIndex = this.currentEventIndex + 1;
+  //An externally-inserted block is at least this many characters long when it
+  //has no other marker (a file dropped in, an AI/autocomplete block)
+  static BULK_INSERT_MIN_CHARS = 20;
 
-    //nothing left to play
-    if(nextIndex >= this.playbackData.events.length) {
-      return 1;
-    }
+  //true if two neighboring events are part of the same instantaneous text
+  //change: one editor change stamps all of its characters with a timestamp
+  isSameInstantBatch(a, b) {
+    return (a.type === 'INSERT' || a.type === 'DELETE') &&
+           a.type === b.type &&
+           a.timestamp === b.timestamp &&
+           a.fileId === b.fileId &&
+           a.createdByDevGroupId === b.createdByDevGroupId;
+  }
 
-    const firstEvent = this.playbackData.events[nextIndex];
-
-    //only collapse runs of text changes (not file/directory operations)
-    if(firstEvent.type !== 'INSERT' && firstEvent.type !== 'DELETE') {
-      return 1;
-    }
-
-    //a single typed character has its own timestamp, so this stays at 1 for
-    //normal typing and only grows for pastes/AI blocks
-    let batchSize = 1;
-    for(let i = nextIndex + 1;i < this.playbackData.events.length;i++) {
-      const event = this.playbackData.events[i];
-
-      //stop before any event that has a comment so the playback still pauses there
-      if(this.playbackData.comments[event.id]) {
-        break;
+  //For every event, finds the first and last event of its instantaneous run
+  buildInstantRuns() {
+    const events = this.playbackData.events;
+    const n = events.length;
+    this.runStartOfEvent = new Array(n);
+    this.runEndOfEvent = new Array(n);
+    let start = 0;
+    for(let i = 1;i <= n;i++) {
+      if(i === n || !this.isSameInstantBatch(events[i - 1], events[i])) {
+        for(let j = start;j < i;j++) {
+          this.runStartOfEvent[j] = start;
+          this.runEndOfEvent[j] = i - 1;
+        }
+        start = i;
       }
+    }
+  }
 
-      //part of the same instantaneous change?
-      if(event.type === firstEvent.type &&
-         event.timestamp === firstEvent.timestamp &&
-         event.fileId === firstEvent.fileId &&
-         event.createdByDevGroupId === firstEvent.createdByDevGroupId) {
-        batchSize++;
+  //True if playback should be able to stop right after this event. That is the
+  //end of an instantaneous change, or any event that has a comment (so the
+  //playback still pauses on it).
+  isStopAfter(index) {
+    const events = this.playbackData.events;
+    return index >= events.length - 1 ||
+           !!this.playbackData.comments[events[index].id] ||
+           this.runEndOfEvent[index] === index;
+  }
+
+  //The event indexes where playback can come to rest, in order. The first one
+  //is the starting position, before any relevant event. A paste is one stop.
+  //This is what the slider moves between.
+  getStops() {
+    if(this.stopsCache) {
+      return this.stopsCache;
+    }
+    const n = this.playbackData.events.length;
+    const stops = [Math.max(this.firstRelevantEventIndex - 1, 0)];
+    for(let i = this.firstRelevantEventIndex;i < n;i++) {
+      if(this.isStopAfter(i)) {
+        stops.push(i);
+      }
+    }
+    this.stopsCache = stops;
+    return stops;
+  }
+
+  //Returns the position in the stops array of the first stop at or after the
+  //given event index (the last stop if there is none)
+  stopIndexForEvent(eventIndex) {
+    const stops = this.getStops();
+    let low = 0;
+    let high = stops.length - 1;
+    while(low < high) {
+      const mid = (low + high) >> 1;
+      if(stops[mid] >= eventIndex) {
+        high = mid;
       } else {
-        break;
+        low = mid + 1;
       }
     }
-    return batchSize;
+    return low;
+  }
+
+  //Returns the event index for a position in the stops array
+  eventIndexForStop(stopIndex) {
+    const stops = this.getStops();
+    return stops[Math.min(Math.max(stopIndex, 0), stops.length - 1)];
+  }
+
+  //Returns the event index of the stop before the current position
+  getPreviousStopEventIndex() {
+    const stops = this.getStops();
+    let previous = stops[0];
+    for(let i = 0;i < stops.length && stops[i] < this.currentEventIndex;i++) {
+      previous = stops[i];
+    }
+    return previous;
+  }
+
+  //Returns how many events, starting with the next one to be played, make up
+  //the next stop. A paste or AI block is revealed all at once; normal typing
+  //(one character per timestamp) stays at one event per step.
+  getInstantBatchSize() {
+    const events = this.playbackData.events;
+    const nextIndex = this.currentEventIndex + 1;
+    if(nextIndex >= events.length) {
+      return 1;
+    }
+    let endIndex = nextIndex;
+    while(!this.isStopAfter(endIndex)) {
+      endIndex++;
+    }
+    return endIndex - nextIndex + 1;
   }
 
   //Returns true if the given INSERT event's character came from outside the
-  //playback (an external copy/paste or AI-generated code). Internal copy/paste
-  //stores the original event's id; external paste stores the literal 'other'.
+  //playback: an external paste (stored as 'other'), or a block of at least
+  //BULK_INSERT_MIN_CHARS typed at once that was not an internal copy/paste
+  //(AI-generated code, a file dropped in). Internal copy/paste stores the
+  //original event's id instead.
   isExternalPasteEvent(event) {
-    return !!(event && event.type === 'INSERT' && event.pastedEventId === 'other');
+    if(!event || event.type !== 'INSERT') {
+      return false;
+    }
+    if(event.pastedEventId === 'other') {
+      return true;
+    }
+    if(event.pastedEventId) {
+      return false;
+    }
+    const index = this.eventIndexById[event.id];
+    return index !== undefined &&
+           (this.runEndOfEvent[index] - this.runStartOfEvent[index] + 1) >= PlaybackEngine.BULK_INSERT_MIN_CHARS;
+  }
+
+  //Returns the externally inserted blocks that have been played so far, in
+  //order, so they can be listed (and jumped to) on their own. Each is
+  //{ firstIndex, lastIndex, fileId, filePath, text, lineNumber }.
+  getExternalPasteBlocks() {
+    const events = this.playbackData.events;
+    const blocks = [];
+    let i = 0;
+    while(i <= this.currentEventIndex && i < events.length) {
+      const end = this.runEndOfEvent[i];
+      const first = events[i];
+      if(this.isExternalPasteEvent(first)) {
+        const lastIndex = Math.min(end, events.length - 1);
+        const text = events.slice(i, lastIndex + 1).map(event => {
+          return event.character === 'NEWLINE' ? '\n' :
+                 event.character === 'CR-LF' ? '\r\n' :
+                 event.character === 'TAB' ? '\t' : event.character;
+        }).join('');
+        blocks.push({
+          firstIndex: i,
+          lastIndex: lastIndex,
+          fileId: first.fileId,
+          filePath: this.editorState.getFilePath(first.fileId),
+          text: text,
+          lineNumber: first.lineNumber
+        });
+      }
+      i = end + 1;
+    }
+    return blocks;
   }
 
   //Builds the ranges of externally-pasted / AI-generated code currently visible

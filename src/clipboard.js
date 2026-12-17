@@ -1,6 +1,7 @@
 const vscode = require('vscode');
 
 const { setClipboardData, setActivePaste } = require('./file-watcher');
+const utilities = require('../core/utilities');
 
 /**
  * Disposables for clipboard command overrides. These are used for 
@@ -164,6 +165,16 @@ async function handlePaste(textEditor, edit, params) {
  * Saves the current selection's text and event IDs to clipboard data
  */
 function saveSelectionToClipboardData() {
+    const editor = vscode.window.activeTextEditor;
+    //with nothing selected VS Code copies/cuts the whole line
+    const isLineCopy = !!editor && editor.selection.isEmpty;
+
+    //if that has been turned off, the system clipboard will not change, so
+    //keep what was remembered from the last copy
+    if (isLineCopy && !vscode.workspace.getConfiguration('editor', editor.document.uri).get('emptySelectionClipboard', true)) {
+        return;
+    }
+
     //get the selected events
     const selectedEvents = getSelectedEvents();
     
@@ -173,10 +184,29 @@ function saveSelectionToClipboardData() {
         return;
     }
     
-    //get the selected text 
-    const text = selectedEvents.map(event => event.character).join('');
-    //get the event IDs for the selected events
-    const eventIds = selectedEvents.map(event => event.eventId);
+    //rebuild the selected text as the editor will paste it. Events store newlines
+    //and tabs as words ('NEWLINE', 'CR-LF', 'TAB') so they must be converted
+    //back, otherwise a multi-line copy never matches and is flagged as external
+    let text = '';
+    const eventIds = [];
+    for (const event of selectedEvents) {
+        const characters = utilities.unescapeSpecialCharacter(event.character);
+        text += characters;
+        //one id per pasted character ('\r\n' is a single event but two characters)
+        for (let i = 0; i < characters.length; i++) {
+            eventIds.push(event.eventId);
+        }
+    }
+
+    //a copied line always ends with a line break, even the last line of a file
+    if (isLineCopy && !text.endsWith('\n')) {
+        const lineBreak = editor.document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
+        const lastEventId = eventIds[eventIds.length - 1];
+        text += lineBreak;
+        for (let i = 0; i < lineBreak.length; i++) {
+            eventIds.push(lastEventId);
+        }
+    }
     
     //store the text and event IDs in clipboard data
     setClipboardData(text, eventIds);
@@ -194,9 +224,15 @@ function getSelectedEvents() {
     const editor = vscode.window.activeTextEditor;
     if (!editor) return [];
     
-    const selection = editor.selection;
-    if (selection.isEmpty) return [];
-    if (selection.start.isEqual(selection.end)) return [];
+    let start = editor.selection.start;
+    let end = editor.selection.end;
+    //nothing selected: use the whole current line, including its line break
+    if (editor.selection.isEmpty) {
+        const line = editor.document.lineAt(start.line);
+        start = line.range.start;
+        end = line.rangeIncludingLineBreak.end;
+        if (start.isEqual(end)) return [];
+    }
     
     try {
         //get the file info from the Storyteller project manager
@@ -207,10 +243,10 @@ function getSelectedEvents() {
         if (!file) return [];
         //get the events for the selection range
         return file.getInsertEventsByPos(
-            selection.start.line,
-            selection.start.character,
-            selection.end.line,
-            selection.end.character
+            start.line,
+            start.character,
+            end.line,
+            end.character
         );
     } catch (err) {
         console.error('Error getting selected events:', err);

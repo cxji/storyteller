@@ -7,8 +7,9 @@ const https = require('https');
 
 const utilities = require('../utilities.js');
 
-//port number to listen for http requests
+//port number to listen for http requests, if it is taken the next ones are tried
 const HTTP_SERVER_PORT = 53140;
+const MAX_PORT_ATTEMPTS = 20;
 
 //initial list of acceptable media files (copied into VerticalMediaContainer.js)
 const acceptableImageMimeTypes = ['image/apng', 'image/bmp', 'image/gif', 'image/ico', 'image/jpeg', 'image/png', 'image/svg+xml'];
@@ -44,16 +45,42 @@ class HttpServer {
         this.createRoutes(app);
 
         //create a server listening on the storyteller port
-        //ready resolves once the server is listening (or has failed to, e.g. the port is in use)
+        //the port the server ended up listening on (set once it is listening)
+        this.port = null;
+        this.server = null;
+        this.isClosed = false;
+
+        //ready resolves to true once the server is listening or false if it could not start
         this.ready = new Promise(resolve => {
-            this.server = app.listen(HTTP_SERVER_PORT, () => {
-                console.log('The storyteller http server is up and running...');
-                resolve(true);
-            });
-            this.server.on('error', err => {
-                console.error(`The storyteller http server could not start on port ${HTTP_SERVER_PORT}: ${err.message}`);
-                resolve(false);
-            });
+            //tries a port and moves on to the next one if it is already in use
+            const tryToListen = (port, attemptsLeft) => {
+                const server = app.listen(port);
+
+                server.on('listening', () => {
+                    this.server = server;
+                    this.port = port;
+                    console.log(`The storyteller http server is up and running on port ${port}...`);
+                    //closed while it was starting up
+                    if(this.isClosed) {
+                        server.close();
+                    }
+                    resolve(true);
+                });
+
+                server.on('error', err => {
+                    //a problem after it started listening
+                    if(this.port !== null) {
+                        console.error(`The storyteller http server had an error: ${err.message}`);
+                    } else if(err.code === 'EADDRINUSE' && attemptsLeft > 1 && !this.isClosed) {
+                        //the port is taken so try the next one
+                        tryToListen(port + 1, attemptsLeft - 1);
+                    } else {
+                        console.error(`The storyteller http server could not start on port ${port}: ${err.message}`);
+                        resolve(false);
+                    }
+                });
+            };
+            tryToListen(HTTP_SERVER_PORT, MAX_PORT_ATTEMPTS);
         });
     }
 
@@ -61,8 +88,11 @@ class HttpServer {
      * Shuts down the http server.
      */
     close() {
-        //close the http server
-        this.server.close();
+        //close the http server (if it is still starting it closes once it is up)
+        this.isClosed = true;
+        if(this.server) {
+            this.server.close();
+        }
     }
 
     /*

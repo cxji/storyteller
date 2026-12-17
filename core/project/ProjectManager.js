@@ -843,13 +843,14 @@ class ProjectManager {
     //--playback server
     /*
      * Starts the http server for this project's playback if it isn't running.
-     * Resolves to true if the server is up.
+     * Resolves to the port it is listening on, or null if it could not start.
      */
     async startPlaybackServer() {
         if(!this.httpServer) {
             this.httpServer = new HttpServer(this, this.openaiApiKey);
         }
-        return this.httpServer.ready;
+        const isUp = await this.httpServer.ready;
+        return isUp ? this.httpServer.port : null;
     }
 
     /*

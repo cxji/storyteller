@@ -4,6 +4,23 @@ All notable changes to the "test-extension" extension will be documented in this
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [1.3.2]
+
+- The playback viewer opens on the Checkpoints tab and keeps the viewer's chosen tab when the left pane refreshes
+- Clearer message when there are no checkpoints yet
+
+## [1.3.1]
+
+- Fix: a paste that was not recorded (for example into a file outside a project) no longer causes the next typed character to be flagged as an external paste
+
+## [1.3.0]
+
+- The playback server uses the next free port (53141, 53142, ...) if its port is already taken
+
+## [1.2.9]
+
+- Pasted Code tab lists every outside paste, including ones not played yet (dimmed, code hidden until played); clicking one jumps to it
+
 ## [1.2.8]
 
 - Several projects in one window: each folder named `project...` gets its own Storyteller recording automatically; other folders can be started from the command palette

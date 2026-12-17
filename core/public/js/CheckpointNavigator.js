@@ -98,7 +98,7 @@ class CheckpointNavigator extends HTMLElement {
     if(markers.length === 0) {
       const empty = document.createElement('div');
       empty.classList.add('empty');
-      empty.textContent = 'No checkpoints yet. Use the marker button below the editor to drop one.';
+      empty.textContent = 'No checkpoints yet. Use the marker below the editor in VSCode or to the right of the scrollbar in the playback to drop one.';
       container.appendChild(empty);
       return;
     }

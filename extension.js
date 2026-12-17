@@ -114,9 +114,9 @@ state.getProjectForPath = getProjectForPath;
 state.ensureProject = ensureProject;
 
 /**
- * Only one playback is served at a time (they share a port). Stops the
- * playback server of every other project and starts this project's.
- * Resolves to true if the server is up.
+ * Only one playback is served at a time. Stops the playback server of every
+ * other project and starts this project's. Resolves to the port it is on
+ * (the first free one) or null if it could not start.
  */
 state.activatePlaybackServer = async (project) => {
     for (const other of state.projects.values()) {

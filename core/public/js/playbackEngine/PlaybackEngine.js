@@ -804,19 +804,22 @@ class PlaybackEngine {
            (this.runEndOfEvent[index] - this.runStartOfEvent[index] + 1) >= PlaybackEngine.BULK_INSERT_MIN_CHARS;
   }
 
-  //Returns the externally inserted blocks that have been played so far, in
-  //order, so they can be listed (and jumped to) on their own. Each is
-  //{ firstIndex, lastIndex, fileId, filePath, text, lineNumber }.
+  //Returns every externally inserted block in the playback, in order, so they
+  //can be listed (and jumped to) on their own. Each is
+  //{ firstIndex, lastIndex, fileId, filePath, charCount, played, text,
+  //lineNumber }. The text of a block is only filled in once it has been played
+  //so that upcoming code is not given away.
   getExternalPasteBlocks() {
     const events = this.playbackData.events;
     const blocks = [];
     let i = 0;
-    while(i <= this.currentEventIndex && i < events.length) {
+    while(i < events.length) {
       const end = this.runEndOfEvent[i];
       const first = events[i];
       if(this.isExternalPasteEvent(first)) {
         const lastIndex = Math.min(end, events.length - 1);
-        const text = events.slice(i, lastIndex + 1).map(event => {
+        const played = lastIndex <= this.currentEventIndex;
+        const text = !played ? '' : events.slice(i, lastIndex + 1).map(event => {
           return event.character === 'NEWLINE' ? '\n' :
                  event.character === 'CR-LF' ? '\r\n' :
                  event.character === 'TAB' ? '\t' : event.character;
@@ -826,6 +829,8 @@ class PlaybackEngine {
           lastIndex: lastIndex,
           fileId: first.fileId,
           filePath: this.editorState.getFilePath(first.fileId),
+          charCount: lastIndex - i + 1,
+          played: played,
           text: text,
           lineNumber: first.lineNumber
         });

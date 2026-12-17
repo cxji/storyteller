@@ -7,9 +7,10 @@ const STORYTELLER_DIR = '.storyteller';
  * Server Configuration
  */
 const PLAYBACK_SERVER_PORT = 53140;
-const PLAYBACK_URL = `http://localhost:${PLAYBACK_SERVER_PORT}`;
-const PLAYBACK_INDEX_URL = `${PLAYBACK_URL}/index.html`;
-const PLAYBACK_COMMENT_URL = `${PLAYBACK_URL}/playback.html?comment=true`;
+//the playback server uses the next port if this one is taken so the URLs are built with the real port
+const getPlaybackUrl = (port) => `http://localhost:${port}`;
+const getPlaybackIndexUrl = (port) => `${getPlaybackUrl(port)}/index.html`;
+const getPlaybackCommentUrl = (port) => `${getPlaybackUrl(port)}/playback.html?comment=true`;
 
 /**
  * Timing Constants (in milliseconds)
@@ -118,7 +119,7 @@ const MESSAGES = {
     // Info messages
     OPEN_FOLDER_REQUIRED: 'You must open a folder to use Storyteller.',
     HOW_TO_START: "You can use Storyteller by selecting 'Storyteller: Start Tracking This Project' from the command palette or clicking the 'Start Storyteller' button below.",
-    PLAYBACK_SERVER_STARTED: `Storyteller Playback Server at localhost:${PLAYBACK_SERVER_PORT}/playback`,
+    PLAYBACK_SERVER_STARTED: 'Storyteller Playback Server',
     RECONCILE_NEEDED: "There were some changes to the project when Storyteller wasn't active. In a moment you will be prompted to resolve the discrepancies.",
     RECONCILE_COMPLETE: 'Reconcile complete. Do you want to continue using Storyteller?',
 
@@ -209,9 +210,9 @@ const ZIP_OPTIONS = {
 module.exports = {
     STORYTELLER_DIR,
     PLAYBACK_SERVER_PORT,
-    PLAYBACK_URL,
-    PLAYBACK_INDEX_URL,
-    PLAYBACK_COMMENT_URL,
+    getPlaybackUrl,
+    getPlaybackIndexUrl,
+    getPlaybackCommentUrl,
     MOVE_DETECTION_WINDOW_MS,
     STATUS_BAR_MESSAGE_TIMEOUT_MS,
     STARTUP_DELAY_MS,

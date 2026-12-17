@@ -335,8 +335,11 @@ class CodeView extends HTMLElement {
   addPlaybackNavigator() {
     //update nav rebuild all comment views with a new playback nav
     const commentsSlot = this.shadowRoot.querySelector('.commentsSlot');
+    //stay on the tab the viewer was looking at (a new viewer starts on Checkpoints)
+    const oldNavigator = commentsSlot.querySelector('st-playback-navigator');
+    const currentTab = oldNavigator ? oldNavigator.activeTab : undefined;
     commentsSlot.innerHTML = '';
-    const playbackNavigator = new PlaybackNavigator(this.playbackEngine);
+    const playbackNavigator = new PlaybackNavigator(this.playbackEngine, currentTab);
     commentsSlot.appendChild(playbackNavigator);
   }
 

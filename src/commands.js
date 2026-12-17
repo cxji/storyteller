@@ -3,7 +3,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-const { COMMANDS, STATUS_BAR, MESSAGES, BROWSER_COMMANDS, PLAYBACK_SERVER_PORT, PLAYBACK_INDEX_URL, PLAYBACK_COMMENT_URL, STATUS_BAR_MESSAGE_TIMEOUT_MS, IGNORE_FILE_DOCS_URL } = require('./constants');
+const { COMMANDS, STATUS_BAR, MESSAGES, BROWSER_COMMANDS, PLAYBACK_SERVER_PORT, getPlaybackIndexUrl, getPlaybackCommentUrl, STATUS_BAR_MESSAGE_TIMEOUT_MS, IGNORE_FILE_DOCS_URL } = require('./constants');
 const { updateStatusBar } = require('./status-bar');
 const { zipProject, zipViewablePlayback } = require('./zip');
 const { createNewBook, addPlaybackToBook, regenerateBookIndex, deletePlaybackFromBook, setAiApiUrl, exportStandalonePlayback } = require('./book');
@@ -212,23 +212,24 @@ async function startPlayback(state, forAddingComments) {
     if (!project) return;
     
     //only one playback is served at a time, this switches to this project's
-    const serverIsUp = await state.activatePlaybackServer(project);
-    if (!serverIsUp) {
-        vscode.window.showErrorMessage('Storyteller could not start the playback server. Is another copy of Storyteller (or another program) using port ' + PLAYBACK_SERVER_PORT + '?');
+    //(the port is the first free one from PLAYBACK_SERVER_PORT up)
+    const port = await state.activatePlaybackServer(project);
+    if (!port) {
+        vscode.window.showErrorMessage(`Storyteller could not start the playback server (no free port from ${PLAYBACK_SERVER_PORT} up).`);
         return;
     }
 
     //display status bar message
-    vscode.window.setStatusBarMessage(`${MESSAGES.PLAYBACK_SERVER_STARTED} (${project.name})`, STATUS_BAR_MESSAGE_TIMEOUT_MS);
+    vscode.window.setStatusBarMessage(`${MESSAGES.PLAYBACK_SERVER_STARTED} at localhost:${port} (${project.name})`, STATUS_BAR_MESSAGE_TIMEOUT_MS);
     //start the playback in the browser 
-    openPlaybackInBrowser(forAddingComments);
+    openPlaybackInBrowser(forAddingComments, port);
 }
 
 /**
  * Opens the playback in the system browser
  * @param {boolean} forAddingComments - If true, opens comment URL
  */
-function openPlaybackInBrowser(forAddingComments) {
+function openPlaybackInBrowser(forAddingComments, port) {
     //process comes from Node.js environment
     const command = BROWSER_COMMANDS[process.platform];
     
@@ -240,7 +241,7 @@ function openPlaybackInBrowser(forAddingComments) {
     }
     
     //determine URL to open
-    const url = forAddingComments ? PLAYBACK_COMMENT_URL : PLAYBACK_INDEX_URL;
+    const url = forAddingComments ? getPlaybackCommentUrl(port) : getPlaybackIndexUrl(port);
     spawn(command, [url]);
 }
 

@@ -21,8 +21,13 @@ let sharedState = null;
 const clipboardData = {
     text: '',
     eventIds: [],
-    activePaste: false
+    activePaste: false,
+    //when the paste command was run (the flag only counts for a moment)
+    pasteTime: 0
 };
+
+//how long after the paste command a text change can still be that paste
+const PASTE_WINDOW_MS = 1000;
 
 /**
  * Initializes file system watcher and text change handlers
@@ -295,6 +300,11 @@ function maybeStartProjectForNewFolder(folderPath) {
  * Handles text changes in the editor
  */
 function handleTextEditorChange(event) {
+    //a paste command is only for the text change that it causes. This is used
+    //up by the first change anywhere (even in a file that isn't tracked) so it
+    //can't be left over and mislabel text typed later as a paste.
+    const isPaste = takeActivePaste();
+
     const filePath = event.document.fileName;
 
     // Only track changes in a file that belongs to a Storyteller project
@@ -305,8 +315,17 @@ function handleTextEditorChange(event) {
     if (isInStorytellerDir(filePath)) return;
 
     for (const change of event.contentChanges) {
-        processChange(project.projectManager, filePath, change);
+        processChange(project.projectManager, filePath, change, isPaste);
     }
+}
+
+/**
+ * Returns true if the paste command was just run and clears the flag
+ */
+function takeActivePaste() {
+    const isPaste = clipboardData.activePaste && (Date.now() - clipboardData.pasteTime) < PASTE_WINDOW_MS;
+    clipboardData.activePaste = false;
+    return isPaste;
 }
 
 /**
@@ -314,7 +333,7 @@ function handleTextEditorChange(event) {
  * @param {string} filePath - Path to the file being edited
  * @param {Object} change - VS Code change object
  */
-function processChange(projectManager, filePath, change) {
+function processChange(projectManager, filePath, change, isPaste) {
     const isDelete = change.text.length === 0;
     const hasSelectedText = change.rangeLength > 0;
     
@@ -327,7 +346,7 @@ function processChange(projectManager, filePath, change) {
             // First delete the selected text
             processDelete(projectManager, filePath, change);
         }
-        processInsert(projectManager, filePath, change);
+        processInsert(projectManager, filePath, change, isPaste);
     }
 }
 
@@ -350,16 +369,15 @@ function processDelete(projectManager, filePath, change) {
 /**
  * Processes a text insertion
  */
-function processInsert(projectManager, filePath, change) {
+function processInsert(projectManager, filePath, change, isPaste) {
     const newText = change.text;
     const startLine = change.range.start.line;
     const startColumn = change.range.start.character;
     
     let pastedInsertEventIds = [];
     
-    if (clipboardData.activePaste) {
+    if (isPaste) {
         pastedInsertEventIds = getPastedEventIds(newText);
-        clipboardData.activePaste = false;
     }
     
     projectManager.handleInsertedText(
@@ -408,6 +426,7 @@ function setClipboardData(text, eventIds) {
  */
 function setActivePaste() {
     clipboardData.activePaste = true;
+    clipboardData.pasteTime = Date.now();
 }
 
 /**

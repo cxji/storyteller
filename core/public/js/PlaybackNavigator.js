@@ -1,9 +1,10 @@
 class PlaybackNavigator extends HTMLElement {
-  constructor(playbackEngine) {
+  //startingTab is one of 'checkpoints', 'pastes', 'comments', 'fileSystem'
+  constructor(playbackEngine, startingTab = 'checkpoints') {
     super();
 
     this.playbackEngine = playbackEngine;
-    this.activeTab = 'comments';
+    this.activeTab = startingTab;
 
     this.attachShadow({ mode: 'open' });
     this.shadowRoot.appendChild(this.getTemplate());
@@ -67,7 +68,7 @@ class PlaybackNavigator extends HTMLElement {
         <span>
           <button class="tabLink checkpoints" title="Markers you can jump to">Checkpoints</button>
           <button class="tabLink pastes" title="Code that came from outside the playback">Pasted&nbsp;Code</button>
-          <button class="tabLink comments activeTab">Comments</button>
+          <button class="tabLink comments">Comments</button>
           <button class="tabLink fileSystem">File&nbsp;System</button>
         </span>
         <st-options-menu></st-options-menu>
@@ -89,16 +90,35 @@ class PlaybackNavigator extends HTMLElement {
     subNavigatorsTab.appendChild(commentNavigator);
 
     const fileSystemNavigator = new FileSystemNavigator(this.playbackEngine);
-    fileSystemNavigator.classList.add('inactive');
     subNavigatorsTab.appendChild(fileSystemNavigator);
 
     const checkpointNavigator = new CheckpointNavigator(this.playbackEngine);
-    checkpointNavigator.classList.add('inactive');
     subNavigatorsTab.appendChild(checkpointNavigator);
 
     const pasteNavigator = new PasteNavigator(this.playbackEngine);
-    pasteNavigator.classList.add('inactive');
     subNavigatorsTab.appendChild(pasteNavigator);
+
+    //show the starting tab
+    this.showTab(this.activeTab);
+  }
+
+  //makes one tab (and only its navigator) the visible one
+  showTab(tabName) {
+    this.activeTab = tabName;
+
+    const navigators = {
+      comments: this.shadowRoot.querySelector('st-comment-navigator'),
+      fileSystem: this.shadowRoot.querySelector('st-file-system-navigator'),
+      checkpoints: this.shadowRoot.querySelector('st-checkpoint-navigator'),
+      pastes: this.shadowRoot.querySelector('st-paste-navigator')
+    };
+    for(const name in navigators) {
+      navigators[name].classList.toggle('inactive', name !== tabName);
+    }
+
+    this.shadowRoot.querySelectorAll('.tabLink').forEach(tabLink => {
+      tabLink.classList.toggle('activeTab', tabLink.classList.contains(tabName));
+    });
   }
 
   disconnectedCallback() {
@@ -112,28 +132,16 @@ class PlaybackNavigator extends HTMLElement {
     const activeTab = this.shadowRoot.querySelector('.activeTab');
     //only handle the click if it is a new tab
     if(event.target !== activeTab) {
-      //if there is an active tab, make in inactive
-      if(activeTab) {
-        activeTab.classList.remove('activeTab');
-      }
-      //make the clicked tab active
-      event.target.classList.add('activeTab');
+      //the tab's name is one of its classes
+      const tabName = ['comments', 'fileSystem', 'checkpoints', 'pastes'].find(name => event.target.classList.contains(name));
+      this.showTab(tabName);
 
-      //show only the navigator for the clicked tab
-      const navigators = {
-        comments: this.shadowRoot.querySelector('st-comment-navigator'),
-        fileSystem: this.shadowRoot.querySelector('st-file-system-navigator'),
-        checkpoints: this.shadowRoot.querySelector('st-checkpoint-navigator'),
-        pastes: this.shadowRoot.querySelector('st-paste-navigator')
-      };
-      for(const tabName in navigators) {
-        navigators[tabName].classList.toggle('inactive', !event.target.classList.contains(tabName));
-        if(event.target.classList.contains(tabName)) {
-          this.activeTab = tabName;
-        }
-      }
       //show the latest changes
       this.updateForPlaybackMovement();
+      //bring the current comment into view now that the comments are visible
+      if(tabName === 'comments') {
+        this.updateForCommentSelected();
+      }
     }
   }
 

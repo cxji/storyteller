@@ -65,9 +65,10 @@ class PlaybackNavigator extends HTMLElement {
       
       <div class="tab">
         <span>
+          <button class="tabLink checkpoints" title="Markers you can jump to">Checkpoints</button>
+          <button class="tabLink pastes" title="Code that came from outside the playback">Pasted&nbsp;Code</button>
           <button class="tabLink comments activeTab">Comments</button>
           <button class="tabLink fileSystem">File&nbsp;System</button>
-          <button class="tabLink pastes" title="Code that came from outside the playback">Pasted&nbsp;Code</button>
         </span>
         <st-options-menu></st-options-menu>
       </div>
@@ -90,6 +91,10 @@ class PlaybackNavigator extends HTMLElement {
     const fileSystemNavigator = new FileSystemNavigator(this.playbackEngine);
     fileSystemNavigator.classList.add('inactive');
     subNavigatorsTab.appendChild(fileSystemNavigator);
+
+    const checkpointNavigator = new CheckpointNavigator(this.playbackEngine);
+    checkpointNavigator.classList.add('inactive');
+    subNavigatorsTab.appendChild(checkpointNavigator);
 
     const pasteNavigator = new PasteNavigator(this.playbackEngine);
     pasteNavigator.classList.add('inactive');
@@ -118,6 +123,7 @@ class PlaybackNavigator extends HTMLElement {
       const navigators = {
         comments: this.shadowRoot.querySelector('st-comment-navigator'),
         fileSystem: this.shadowRoot.querySelector('st-file-system-navigator'),
+        checkpoints: this.shadowRoot.querySelector('st-checkpoint-navigator'),
         pastes: this.shadowRoot.querySelector('st-paste-navigator')
       };
       for(const tabName in navigators) {
@@ -141,10 +147,19 @@ class PlaybackNavigator extends HTMLElement {
     if(this.activeTab === 'fileSystem') {
       const fileSystemNavigator = this.shadowRoot.querySelector('st-file-system-navigator');
       fileSystemNavigator.updateForPlaybackMovement();
+    } else if(this.activeTab === 'checkpoints') { //the checkpoints tab is open
+      const checkpointNavigator = this.shadowRoot.querySelector('st-checkpoint-navigator');
+      checkpointNavigator.updateForPlaybackMovement();
     } else if(this.activeTab === 'pastes') { //the pasted code tab is open
       const pasteNavigator = this.shadowRoot.querySelector('st-paste-navigator');
       pasteNavigator.updateForPlaybackMovement();
     }
+  }
+
+  //the viewer added or removed one of their own markers
+  updateForMarkers() {
+    const checkpointNavigator = this.shadowRoot.querySelector('st-checkpoint-navigator');
+    checkpointNavigator.updateForMarkers();
   }
 
   updateForFileSelected() {

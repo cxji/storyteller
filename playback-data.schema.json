@@ -71,6 +71,20 @@
         "$ref": "#/$defs/Event"
       }
     },
+    "markers": {
+      "type": "array",
+      "description": "Named checkpoints the author dropped while recording (optional)",
+      "items": {
+        "type": "object",
+        "required": ["id", "eventId", "label"],
+        "properties": {
+          "id": { "type": "string" },
+          "eventId": { "type": "string", "description": "Id of the event the marker sits at" },
+          "label": { "type": "string" },
+          "timestamp": { "type": "integer" }
+        }
+      }
+    },
     "comments": {
       "type": "array",
       "description": "Array of narrative comments attached to playback points",

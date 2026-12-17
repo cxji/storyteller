@@ -253,6 +253,7 @@ function getPlaybackDataAsJs(projectManager, aiApiUrl = null) {
     events: ${JSON.stringify(events)},
     numEvents: ${events.length},
     comments: ${JSON.stringify(comments)},
+    markers: ${JSON.stringify(projectManager.markers || [])},
     isEditable: false,
     developers: ${JSON.stringify(devManager.allDevelopers)},
     developerGroups: ${JSON.stringify(devManager.allDeveloperGroups)},

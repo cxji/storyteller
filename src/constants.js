@@ -62,7 +62,8 @@ const COMMANDS = {
     DELETE_PLAYBACK_FROM_BOOK: 'storyteller.deletePlaybackFromBook',
     SET_AI_API_URL: 'storyteller.setAiApiUrl',
     EXPORT_STANDALONE_PLAYBACK: 'storyteller.exportStandalonePlayback',
-    IMPORT_PLAYBACK_FROM_URL: 'storyteller.importPlaybackFromUrl'
+    IMPORT_PLAYBACK_FROM_URL: 'storyteller.importPlaybackFromUrl',
+    ADD_MARKER: 'storyteller.addMarker'
 };
 
 /**
@@ -85,12 +86,19 @@ const STATUS_BAR = {
     ACTIVE: {
         text: '$(record) Start Playback',
         tooltip: 'Start a Storyteller playback in the browser',
-        command: COMMANDS.PLAYBACK_NO_COMMENT
+        command: COMMANDS.PLAYBACK_NO_COMMENT,
+        showMarkerButton: true
     },
     RECORDING: {
         text: '$(pulse) Storyteller Recording',
         tooltip: 'Storyteller is recording changes',
-        command: COMMANDS.PLAYBACK_NO_COMMENT
+        command: COMMANDS.PLAYBACK_NO_COMMENT,
+        showMarkerButton: true
+    },
+    MARKER_BUTTON: {
+        text: '$(bookmark) Add Marker',
+        tooltip: 'Drop a named marker (checkpoint) at this point in the recording so viewers can jump back to it',
+        command: COMMANDS.ADD_MARKER
     }
 };
 

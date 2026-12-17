@@ -1,4 +1,5 @@
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 
 const Project = require('./Project');
@@ -41,6 +42,9 @@ class ProjectManager {
                 this.db = new DBAbstraction(this.storytellerDirPath);
                 await this.db.openDb(isNewProject);
                 
+                //author markers (named checkpoints dropped while recording)
+                this.markers = this.readMarkers();
+
                 //create the in-memory managers
                 this.developerManager = new DeveloperManager();
                 this.fileSystemManager = new FileSystemManager();
@@ -832,6 +836,59 @@ class ProjectManager {
         this.ignorePath = new IgnorePath(this.projectDirPath);
     }
 
+    //--markers
+    /*
+     * Markers are named checkpoints the author drops while recording. Each one
+     * points at the most recent event so a viewer can jump to that moment.
+     */
+    getMarkersFilePath() {
+        return path.join(this.storytellerDirPath, 'markers.json');
+    }
+
+    readMarkers() {
+        try {
+            const markersPath = this.getMarkersFilePath();
+            if(fs.existsSync(markersPath)) {
+                const markers = JSON.parse(fs.readFileSync(markersPath, 'utf8'));
+                return Array.isArray(markers) ? markers : [];
+            }
+        } catch(ex) {
+            console.log(`Error reading markers: ${ex}`);
+        }
+        return [];
+    }
+
+    writeMarkers() {
+        fs.writeFileSync(this.getMarkersFilePath(), JSON.stringify(this.markers, null, 2), 'utf8');
+    }
+
+    /*
+     * Adds a marker at the latest event. Returns the new marker or null if
+     * nothing has been recorded yet.
+     */
+    addMarker(label) {
+        //the most recent event (still in memory, or the last one on disk)
+        const unwrittenEvents = this.eventManager.unwrittenEvents;
+        let lastEvent = unwrittenEvents.length > 0 ? unwrittenEvents[unwrittenEvents.length - 1] : null;
+        if(!lastEvent) {
+            const allEvents = this.getAllEvents();
+            lastEvent = allEvents[allEvents.length - 1];
+        }
+        if(!lastEvent) {
+            return null;
+        }
+
+        const marker = {
+            id: crypto.randomUUID(),
+            eventId: lastEvent.id,
+            label: label,
+            timestamp: new Date().getTime()
+        };
+        this.markers.push(marker);
+        this.writeMarkers();
+        return marker;
+    }
+
     //--events
     getAllEvents() {
         //write any changes to the fs
@@ -897,6 +954,7 @@ class ProjectManager {
     events: ${JSON.stringify(events)},
     numEvents: ${events.length},
     comments: ${JSON.stringify(comments)},
+    markers: ${JSON.stringify(this.markers || [])},
     isEditable: ${makeEditable ? 'true' : 'false'},
     developers: ${JSON.stringify(this.developerManager.allDevelopers)},
     developerGroups: ${JSON.stringify(this.developerManager.allDeveloperGroups)},

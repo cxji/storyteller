@@ -85,6 +85,39 @@ class PlaybackSlider extends HTMLElement {
           opacity: 1.0;
         }
 
+        .authorMarker {
+          width: 2px;
+          background-color: inherit;
+          position: absolute;
+          top: -14px;
+          height: 28px;
+          border-left: 2px solid #4FC3B5;
+          opacity: .9;
+          cursor: pointer;
+        }
+
+        .authorMarker:hover {
+          opacity: 1.0;
+        }
+
+        .markerTooltip {
+          position: absolute;
+          top: -52px;
+          z-index: 20;
+          padding: 3px 8px;
+          border-radius: 3px;
+          background-color: rgb(20, 20, 20);
+          border: 1px solid gray;
+          color: white;
+          font-size: .85em;
+          white-space: nowrap;
+          max-width: 300px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          pointer-events: none;
+          display: none;
+        }
+
         .pips {
           position: relative; 
           width: calc(100% - ${this.totalThumbWidth}px); /* room for 1/2 thumb on each side */
@@ -106,7 +139,7 @@ class PlaybackSlider extends HTMLElement {
     commentMarkers.forEach(commentMarker => {
       commentMarker.removeEventListener('click', this.addPipEventHandler);
     });
-    const viewerMarkers = this.shadowRoot.querySelectorAll('.viewerMarker');
+    const viewerMarkers = this.shadowRoot.querySelectorAll('.viewerMarker, .authorMarker');
     viewerMarkers.forEach(viewerMarker => {
       viewerMarker.removeEventListener('click', this.addPipEventHandler);
     });
@@ -129,6 +162,11 @@ class PlaybackSlider extends HTMLElement {
     //get all of the comment positions from the playback engine
     const commentGroupEventPosisitons = this.playbackEngine.commentInfo.commentGroupPositions;
     commentGroupEventPosisitons.forEach(pos => {
+      //no line for a comment at the very start (the playback description)
+      if(this.playbackEngine.stopIndexForEvent(pos) === 0) {
+        return;
+      }
+
       //calculate the percentage offset for every comment
       const percentageOffset = this.getPercentageOffset(pos);
       const commentMarker = document.createElement('div');
@@ -157,35 +195,47 @@ class PlaybackSlider extends HTMLElement {
   }
 
   buildViewerMarkerPips(pips) {
-    //the viewer markers are stored in the globally-available local storage manager
-    const storage = window.storytellerLocalStorage;
-    if(!storage) {
+    //author markers (from the playback) and the viewer's own markers (from local storage)
+    this.playbackEngine.getAllMarkers().forEach(marker => {
+      const percentageOffset = this.getPercentageOffset(marker.eventIndex);
+      const isAuthor = marker.source === 'author';
+      const name = marker.label || (isAuthor ? 'Marker' : 'Your marker');
+
+      const markerDiv = document.createElement('div');
+      markerDiv.innerHTML = '&nbsp;';
+      markerDiv.setAttribute('data-pos', marker.eventIndex);
+      markerDiv.classList.add(isAuthor ? 'authorMarker' : 'viewerMarker');
+      markerDiv.setAttribute('style', `left: ${percentageOffset >= 0 ? percentageOffset : 0.0}%`);
+      markerDiv.addEventListener('click', this.addPipEventHandler);
+      //show the marker's name right away when hovering over it
+      markerDiv.addEventListener('mouseenter', () => this.showMarkerTooltip(name, percentageOffset));
+      markerDiv.addEventListener('mouseleave', () => this.hideMarkerTooltip());
+      pips.appendChild(markerDiv);
+    });
+
+    //one shared tooltip for all of the markers
+    const tooltip = document.createElement('div');
+    tooltip.classList.add('markerTooltip');
+    pips.appendChild(tooltip);
+  }
+
+  showMarkerTooltip(name, percentageOffset) {
+    const tooltip = this.shadowRoot.querySelector('.markerTooltip');
+    if(!tooltip) {
       return;
     }
+    tooltip.textContent = name;
+    tooltip.style.left = `${percentageOffset}%`;
+    //keep the tooltip on screen near either end of the slider
+    tooltip.style.transform = percentageOffset < 12 ? 'translateX(0)' : (percentageOffset > 88 ? 'translateX(-100%)' : 'translateX(-50%)');
+    tooltip.style.display = 'block';
+  }
 
-    const markers = storage.getMarkers();
-    Object.keys(markers).forEach(eventId => {
-      //find where this marked event falls in the sequence of events
-      const eventIndex = this.playbackEngine.eventIndexById[eventId];
-      //skip markers whose event is no longer present
-      if(eventIndex === undefined) {
-        return;
-      }
-
-      //calculate the percentage offset the same way comment markers are placed
-      const percentageOffset = this.getPercentageOffset(eventIndex);
-
-      const viewerMarker = document.createElement('div');
-      viewerMarker.innerHTML = '&nbsp;';
-      viewerMarker.setAttribute('data-pos', eventIndex);
-      viewerMarker.classList.add('viewerMarker');
-      //show the label (and a hint to remove) on hover
-      const label = markers[eventId].label;
-      viewerMarker.setAttribute('title', (label ? `${label}\n` : '') + 'Your marker — click to jump here');
-      viewerMarker.setAttribute('style', `left: ${percentageOffset >= 0 ? percentageOffset : 0.0}%`);
-      viewerMarker.addEventListener('click', this.addPipEventHandler);
-      pips.appendChild(viewerMarker);
-    });
+  hideMarkerTooltip() {
+    const tooltip = this.shadowRoot.querySelector('.markerTooltip');
+    if(tooltip) {
+      tooltip.style.display = 'none';
+    }
   }
 
   addPipEventHandler = event => {

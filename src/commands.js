@@ -20,6 +20,7 @@ function registerCommands(context, state) {
         [COMMANDS.STOP, () => stopStoryteller(state)],
         [COMMANDS.PLAYBACK_NO_COMMENT, () => startPlaybackNoComment(state)],
         [COMMANDS.PLAYBACK_TO_COMMENT, () => startPlaybackToMakeAComment(state)],
+        [COMMANDS.ADD_MARKER, () => addMarker(state)],
         [COMMANDS.STATE, () => storytellerState(state)],
         [COMMANDS.CURRENT_DEVELOPERS, () => currentActiveDevelopers(state)],
         [COMMANDS.CREATE_DEVELOPER, () => createNewDeveloper(state)],
@@ -113,6 +114,32 @@ function startPlaybackNoComment(state) {
         startPlayback(state, false);
     } else {
         promptAboutStoryteller(true);
+    }
+}
+
+/**
+ * Drops a named marker (checkpoint) at the current point in the recording.
+ * Viewers see it in the playback's Checkpoints tab and on the slider.
+ */
+async function addMarker(state) {
+    if (!state.isActive) {
+        promptAboutStoryteller(true);
+        return;
+    }
+
+    const label = await vscode.window.showInputBox({
+        prompt: 'Name this marker (a checkpoint viewers can jump back to)',
+        placeHolder: 'e.g. Finished the login form'
+    });
+
+    //undefined means the user cancelled
+    if (label === undefined) return;
+
+    const marker = state.projectManager.addMarker(label.trim() || 'Marker');
+    if (marker) {
+        vscode.window.setStatusBarMessage(`$(bookmark) Marker added: ${marker.label}`, STATUS_BAR_MESSAGE_TIMEOUT_MS);
+    } else {
+        vscode.window.showInformationMessage('Nothing has been recorded yet, so there is nothing to mark.');
     }
 }
 

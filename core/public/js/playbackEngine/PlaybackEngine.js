@@ -835,6 +835,35 @@ class PlaybackEngine {
     return blocks;
   }
 
+  //Returns every marker (checkpoint) in event order. Author markers come from
+  //the playback data, viewer markers from the viewer's local storage. Each is
+  //{ id, eventId, eventIndex, label, source: 'author' | 'viewer' }.
+  getAllMarkers() {
+    const markers = [];
+
+    (this.playbackData.markers || []).forEach(marker => {
+      const eventIndex = this.eventIndexById[marker.eventId];
+      //skip markers whose event is no longer present
+      if(eventIndex !== undefined) {
+        markers.push({ id: marker.id, eventId: marker.eventId, eventIndex, label: marker.label || '', source: 'author' });
+      }
+    });
+
+    const storage = window.storytellerLocalStorage;
+    if(storage) {
+      const viewerMarkers = storage.getMarkers();
+      Object.keys(viewerMarkers).forEach(eventId => {
+        const eventIndex = this.eventIndexById[eventId];
+        if(eventIndex !== undefined) {
+          markers.push({ id: eventId, eventId, eventIndex, label: viewerMarkers[eventId].label || '', source: 'viewer' });
+        }
+      });
+    }
+
+    markers.sort((a, b) => a.eventIndex - b.eventIndex);
+    return markers;
+  }
+
   //Builds the ranges of externally-pasted / AI-generated code currently visible
   //in the active file so the editor can mark them. Returns an array of
   //{ startRow, startColumn, endRow, endColumn } (0-based, Ace coordinates).

@@ -647,6 +647,15 @@ async function importPlaybackFromUrl(state, context) {
                 'utf8'
             );
 
+            // Write markers.json (author checkpoints; older playbacks have none)
+            if (Array.isArray(playbackData.markers) && playbackData.markers.length > 0) {
+                fs.writeFileSync(
+                    path.join(storytellerDir, 'markers.json'),
+                    JSON.stringify(playbackData.markers, null, 2),
+                    'utf8'
+                );
+            }
+
             // Write devs/devs.json using data from devManager
             const devsData = {
                 allDevelopers: devManager.allDevelopers,

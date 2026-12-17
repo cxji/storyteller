@@ -36,6 +36,11 @@
                 "category": "Storyteller"
             },
             {
+                "command": "storyteller.addMarker",
+                "title": "Add Marker",
+                "category": "Storyteller"
+            },
+            {
                 "command": "storyteller.storytellerState",
                 "title": "State",
                 "category": "Storyteller"

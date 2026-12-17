@@ -71,6 +71,13 @@ The root object containing all data needed to render a playback. Playback viewer
 }
 ```
 
+
+### Optional Fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `markers` | Marker[] | Named checkpoints the author dropped while recording. Each is `{ id, eventId, label, timestamp }`, where `eventId` is the id of the event the marker sits at. Viewers list them in a Checkpoints tab and show them on the slider. Playbacks without this field have no markers. |
+
 ---
 
 ## Event Objects

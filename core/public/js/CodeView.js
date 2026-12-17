@@ -222,6 +222,12 @@ class CodeView extends HTMLElement {
       event.preventDefault();
     });
 
+    //a viewer marker was removed from the checkpoints list
+    this.shadowRoot.addEventListener('viewer-markers-changed', event => {
+      this.updateForViewerMarkersChanged();
+      event.preventDefault();
+    });
+
     //slider has changed
     this.shadowRoot.addEventListener('slide-to-position', event => {
       this.sliderUpdate(event.detail.newPosition);
@@ -681,9 +687,15 @@ class CodeView extends HTMLElement {
       storage.saveMarker(currentEventId, label);
     }
 
-    //refresh the slider so the marker pips update
+    this.updateForViewerMarkersChanged();
+  }
+
+  //refreshes the slider pips and the checkpoints list after a viewer marker is added/removed
+  updateForViewerMarkersChanged = () => {
     const editorView = this.shadowRoot.querySelector('st-editor-view');
     editorView.updateForViewerMarkers();
+    const playbackNavigator = this.shadowRoot.querySelector('st-playback-navigator');
+    playbackNavigator.updateForMarkers();
   }
 
   //used when the user clicks the button to move to the next comment

@@ -3,11 +3,14 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-const { COMMANDS, STATUS_BAR, MESSAGES, BROWSER_COMMANDS, PLAYBACK_INDEX_URL, PLAYBACK_COMMENT_URL, STATUS_BAR_MESSAGE_TIMEOUT_MS, IGNORE_FILE_DOCS_URL } = require('./constants');
+const { COMMANDS, STATUS_BAR, MESSAGES, BROWSER_COMMANDS, PLAYBACK_SERVER_PORT, PLAYBACK_INDEX_URL, PLAYBACK_COMMENT_URL, STATUS_BAR_MESSAGE_TIMEOUT_MS, IGNORE_FILE_DOCS_URL } = require('./constants');
 const { updateStatusBar } = require('./status-bar');
 const { zipProject, zipViewablePlayback } = require('./zip');
 const { createNewBook, addPlaybackToBook, regenerateBookIndex, deletePlaybackFromBook, setAiApiUrl, exportStandalonePlayback } = require('./book');
 const { importPlaybackFromUrl } = require('./import');
+
+//remembers the developer info entered for the first project
+const LAST_DEVELOPER_INFO_KEY = 'storyteller.lastDeveloperInfo';
 
 /**
  * Registers all Storyteller commands
@@ -31,7 +34,7 @@ function registerCommands(context, state) {
         [COMMANDS.PREVIEW_PERFECT, () => previewPerfectProgrammer(state)],
         [COMMANDS.REPLACE_PERFECT, () => replaceWithPerfectProgrammer(state)],
         [COMMANDS.PLAYBACK_SELECTED, () => playbackSelectedText(state)],
-        [COMMANDS.CREATE_IGNORE_FILE, () => createIgnoreFile()],
+        [COMMANDS.CREATE_IGNORE_FILE, () => createIgnoreFile(state)],
         [COMMANDS.DELETE_FILE_HISTORY, () => deleteFileHistory(state)],
         [COMMANDS.CREATE_BOOK, () => createNewBook(state, context)],
         [COMMANDS.ADD_PLAYBACK_TO_BOOK, () => addPlaybackToBook(state, context)],
@@ -42,8 +45,36 @@ function registerCommands(context, state) {
         [COMMANDS.IMPORT_PLAYBACK_FROM_URL, () => importPlaybackFromUrl(state, context)]
     ];
 
+    //commands that act on one project (the one being edited, or one the user picks)
+    const commandsForAProject = new Set([
+        COMMANDS.STOP,
+        COMMANDS.PLAYBACK_NO_COMMENT,
+        COMMANDS.PLAYBACK_TO_COMMENT,
+        COMMANDS.ADD_MARKER,
+        COMMANDS.STATE,
+        COMMANDS.CURRENT_DEVELOPERS,
+        COMMANDS.CREATE_DEVELOPER,
+        COMMANDS.ADD_DEVELOPERS,
+        COMMANDS.REMOVE_DEVELOPERS,
+        COMMANDS.ZIP_PROJECT,
+        COMMANDS.ZIP_PLAYBACK,
+        COMMANDS.PREVIEW_PERFECT,
+        COMMANDS.REPLACE_PERFECT,
+        COMMANDS.PLAYBACK_SELECTED,
+        COMMANDS.DELETE_FILE_HISTORY,
+        COMMANDS.ADD_PLAYBACK_TO_BOOK,
+        COMMANDS.EXPORT_STANDALONE_PLAYBACK
+    ]);
+
     for (const [commandId, handler] of commands) {
-        context.subscriptions.push(vscode.commands.registerCommand(commandId, handler));
+        const wrappedHandler = commandsForAProject.has(commandId) ?
+            async () => {
+                //make sure there is a project to act on (ask if there are several)
+                if (await state.ensureProject()) {
+                    return handler();
+                }
+            } : handler;
+        context.subscriptions.push(vscode.commands.registerCommand(commandId, wrappedHandler));
     }
 }
 
@@ -54,21 +85,38 @@ function registerCommands(context, state) {
 /**
  * Starts Storyteller in the current workspace
  */
-function startStoryteller(state) {
-    //if Storyteller is already active then display the Storyteller state
-    if (state.isActive) {
-        storytellerState(state);
+async function startStoryteller(state) {
+    //an open workspace is required to start Storyteller
+    if (!vscode.workspace.workspaceFolders) {
+        promptAboutStoryteller(true);
         return;
     }
-    
-    //an open workspace is required to start Storyteller
-    if (vscode.workspace.workspaceFolders) {
-        //import here to avoid circular dependency, since extension.js imports commands.js 
-        const { startNewProject } = require('../extension');
-        startNewProject();
-    } else { //no open workspace
-        promptAboutStoryteller(true);
+
+    //import here to avoid circular dependency, since extension.js imports commands.js 
+    const { startNewProject, listUntrackedFolders } = require('../extension');
+
+    //folders that are not tracked yet
+    const folders = listUntrackedFolders();
+    if (folders.length === 0) {
+        vscode.window.showInformationMessage('Every folder here is already being tracked by Storyteller.');
+        return;
     }
+
+    //suggest the folder that contains the file being edited
+    const activeFile = vscode.window.activeTextEditor ? vscode.window.activeTextEditor.document.fileName : '';
+    const choices = folders.map(folder => ({
+        label: folder.isRoot ? `$(root-folder) ${folder.label} (the whole workspace folder)` : `$(folder) ${folder.label}`,
+        description: activeFile.startsWith(folder.dir + path.sep) ? 'contains the open file' : '',
+        folder
+    }));
+    choices.sort((a, b) => (b.description ? 1 : 0) - (a.description ? 1 : 0));
+
+    const picked = await vscode.window.showQuickPick(choices, {
+        placeHolder: 'Which folder should Storyteller track? (Folders named project... start automatically)'
+    });
+    if (!picked) return;
+
+    await startNewProject(picked.folder.dir);
 }
 
 /**
@@ -76,8 +124,8 @@ function startStoryteller(state) {
  */
 function stopStoryteller(state) {
     //import here to avoid circular dependency, since extension.js imports commands.js
-    const { stopTracking } = require('../extension');
-    stopTracking();
+    const { stopProject } = require('../extension');
+    stopProject(state.currentProject);
 }
 
 /**
@@ -94,9 +142,9 @@ function storytellerState(state) {
     try {
         const activeDevs = state.projectManager.getActiveDevelopers();
         const devStrings = formatDeveloperList(activeDevs);
-        const workspacePath = vscode.workspace.workspaceFolders[0].uri.fsPath;
+        const projectPath = state.currentProject.dir;
         
-        vscode.window.showInformationMessage(`Storyteller is active in ${workspacePath}. Active developers: ${devStrings}`);
+        vscode.window.showInformationMessage(`Storyteller is active in ${projectPath}. Active developers: ${devStrings}`);
     } catch (err) {
         console.error('Error in storytellerState:', err);
     }
@@ -159,11 +207,19 @@ function startPlaybackToMakeAComment(state) {
  * @param {Object} state - Shared extension state
  * @param {boolean} forAddingComments - If true, starts at end for commenting
  */
-function startPlayback(state, forAddingComments) {
-    if (!state.isActive) return;
+async function startPlayback(state, forAddingComments) {
+    const project = state.currentProject;
+    if (!project) return;
     
+    //only one playback is served at a time, this switches to this project's
+    const serverIsUp = await state.activatePlaybackServer(project);
+    if (!serverIsUp) {
+        vscode.window.showErrorMessage('Storyteller could not start the playback server. Is another copy of Storyteller (or another program) using port ' + PLAYBACK_SERVER_PORT + '?');
+        return;
+    }
+
     //display status bar message
-    vscode.window.setStatusBarMessage(MESSAGES.PLAYBACK_SERVER_STARTED, STATUS_BAR_MESSAGE_TIMEOUT_MS);
+    vscode.window.setStatusBarMessage(`${MESSAGES.PLAYBACK_SERVER_STARTED} (${project.name})`, STATUS_BAR_MESSAGE_TIMEOUT_MS);
     //start the playback in the browser 
     openPlaybackInBrowser(forAddingComments);
 }
@@ -338,9 +394,16 @@ async function createNewDeveloper(state) {
 /**
  * Creates the first developer for a new project (replaces anonymous)
  */
-async function createFirstDeveloper(projectManager) {
+async function createFirstDeveloper(projectManager, context) {
     try {
-        const devInfo = await promptForDeveloperInfo();
+        //a person is asked who they are once, then each new project reuses it
+        let devInfo = context ? context.globalState.get(LAST_DEVELOPER_INFO_KEY) : null;
+        if (!devInfo) {
+            devInfo = await promptForDeveloperInfo();
+            if (devInfo && context) {
+                await context.globalState.update(LAST_DEVELOPER_INFO_KEY, devInfo);
+            }
+        }
 
         if (devInfo) {
             await projectManager.replaceAnonymousDeveloperWithNewDeveloper(devInfo.userName, devInfo.email, devInfo.platform, devInfo.platformUsername, devInfo.websiteUrl);
@@ -445,15 +508,28 @@ async function removeDevelopersFromActiveGroup(state) {
  *****************************************************************************/
 
 /**
- * Creates a template st-ignore.json file in the workspace root
+ * Creates a template st-ignore.json file for one project or shared by all projects
  */
-async function createIgnoreFile() {
+async function createIgnoreFile(state) {
     if (!vscode.workspace.workspaceFolders) {
         vscode.window.showErrorMessage(MESSAGES.OPEN_FOLDER_REQUIRED);
         return;
     }
 
-    const workspacePath = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    //the ignore file goes in the project being edited, or in the workspace folder
+    //to share the rules with every project in it
+    const workspaceFolderPath = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    let workspacePath = workspaceFolderPath;
+    if (state.currentProject && state.currentProject.dir !== workspaceFolderPath) {
+        const projectChoice = `Only for ${state.currentProject.name}`;
+        const sharedChoice = 'Shared by every project in this folder';
+        const choice = await vscode.window.showQuickPick(
+            [sharedChoice, projectChoice],
+            { placeHolder: 'Where should the ignore rules apply?' }
+        );
+        if (!choice) return;
+        workspacePath = choice === projectChoice ? state.currentProject.dir : workspaceFolderPath;
+    }
     const ignoreFilePath = path.join(workspacePath, 'st-ignore.json');
 
     //check if file already exists

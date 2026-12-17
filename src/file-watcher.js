@@ -2,7 +2,7 @@ const vscode = require('vscode');
 const path = require('path');
 const fs = require('fs');
 
-const { STORYTELLER_DIR, MOVE_DETECTION_WINDOW_MS } = require('./constants');
+const { STORYTELLER_DIR, MOVE_DETECTION_WINDOW_MS, PROJECT_FOLDER_PATTERN } = require('./constants');
 
 /**
  * Tracks pending create events to detect moves/renames
@@ -30,6 +30,8 @@ const clipboardData = {
  * @param {Object} state - Shared extension state
  */
 function initializeFileWatcher(context, state) {
+    //only set up the watchers once, they serve every project in the window
+    if (sharedState) return;
     sharedState = state;
     
     // Watch for text changes in editors
@@ -60,12 +62,16 @@ function initializeFileWatcher(context, state) {
  * We store the create and wait briefly to see if a corresponding delete arrives.
  */
 function handleCreate(createEvent) {
-    if (!sharedState.isActive) return;
-
     const fileDirPath = createEvent.fsPath;
     
     //ignore creates in .storyteller directory
     if (isInStorytellerDir(fileDirPath)) return;
+
+    //a new 'project...' folder in the workspace gets its own Storyteller project
+    maybeStartProjectForNewFolder(fileDirPath);
+
+    //only track creates inside a Storyteller project
+    if (!sharedState.getProjectForPath(fileDirPath)) return;
     
     //clear any existing timeout for this path
     //this would happen if the same file is created multiple times quickly, like in tests, we want to only track the latest create
@@ -102,17 +108,27 @@ function handleCreate(createEvent) {
  * We check if there's a recent create that pairs with this delete.
  */
 function handleDelete(deleteEvent) {
-    if (!sharedState.isActive) return;
-    
     const deletedPath = deleteEvent.fsPath;
     
     //ignore deletes in .storyteller directory
     if (isInStorytellerDir(deletedPath)) return;
+
+    //only deletes inside a Storyteller project matter
+    const project = sharedState.getProjectForPath(deletedPath);
+    if (!project) return;
+
+    //the project folder itself was deleted or renamed, so stop tracking it
+    if (deletedPath === project.dir) {
+        sharedState.stopProject(project);
+        return;
+    }
     
     // Look for a pending create that could be paired with this delete
-    // Only a delete of a path we track can be the source of a move/rename.
+    // Only a delete of a path we track can be the source of a move/rename, and
+    // the create must be in the same project (a file moved between projects is
+    // a delete in one and a create in the other).
     // Otherwise an unrelated delete (temp file, ignored file) would swallow a new file's create.
-    const matchedCreatePath = isTrackedPath(deletedPath) ? findMatchingCreate() : null;
+    const matchedCreatePath = isTrackedPath(project, deletedPath) ? findMatchingCreate(project) : null;
     
     //if there is a matching create event, then it's a move/rename
     if (matchedCreatePath) {
@@ -122,13 +138,13 @@ function handleDelete(deleteEvent) {
         clearTimeout(data.timeout);
         pendingCreates.delete(matchedCreatePath);
         //process the move/rename by creating a new filesystem event
-        if (!processMoveOrRename(deletedPath, matchedCreatePath)) {
+        if (!processMoveOrRename(project, deletedPath, matchedCreatePath)) {
             //move/rename failed, so record the destination as a new file instead of losing it
             processRealCreate(matchedCreatePath);
         }
     } else { //there is no matching create event
         //this is a real delete
-        processRealDelete(deletedPath);
+        processRealDelete(project, deletedPath);
     }
 }
 
@@ -136,13 +152,16 @@ function handleDelete(deleteEvent) {
  * Finds the oldest pending create within the detection window
  * @returns {string|null} Path of matching create, or null
  */
-function findMatchingCreate() {
+function findMatchingCreate(project) {
     let matchedPath = null;
     let oldestTimestamp = Infinity;
     const now = Date.now();
     
     //check all pending creates for one within the detection window
     for (const [createPath, data] of pendingCreates) {
+        //only a create in the same project can be the other half of a move/rename
+        if (sharedState.getProjectForPath(createPath) !== project) continue;
+
         const age = now - data.timestamp;
         
         //if within detection window and older than current oldest, select it
@@ -160,12 +179,20 @@ function findMatchingCreate() {
  */
 function processRealCreate(fileDirPath) {
     try {
+        const project = sharedState.getProjectForPath(fileDirPath);
+        //the project could have been stopped during the detection window
+        if (!project) return;
+        const projectManager = project.projectManager;
+
         const stats = fs.statSync(fileDirPath);
 
+        //the project's own folder is the root, it is already tracked
+        if (fileDirPath === project.dir) return;
+
         if (stats.isFile()) {
-            sharedState.projectManager.createFile(fileDirPath);
+            projectManager.createFile(fileDirPath);
         } else if (stats.isDirectory()) {
-            sharedState.projectManager.createDirectory(fileDirPath);
+            projectManager.createDirectory(fileDirPath);
         }
     } catch (err) {
         console.error('Error processing create:', err);
@@ -175,9 +202,9 @@ function processRealCreate(fileDirPath) {
 /**
  * Processes a confirmed file/directory deletion
  */
-function processRealDelete(fileDirPath) {
+function processRealDelete(project, fileDirPath) {
     try {
-        sharedState.projectManager.deleteFileOrDirectory(fileDirPath);
+        project.projectManager.deleteFileOrDirectory(fileDirPath);
     } catch (err) {
         console.error('Error processing delete:', err);
     }
@@ -188,8 +215,9 @@ function processRealDelete(fileDirPath) {
  * @param {string} oldPath - Original path (from delete event)
  * @param {string} newPath - New path (from create event)
  */
-function processMoveOrRename(oldPath, newPath) {
+function processMoveOrRename(project, oldPath, newPath) {
     try {
+        const projectManager = project.projectManager;
         const stats = fs.statSync(newPath);
         const parsedOld = path.parse(oldPath);
         const parsedNew = path.parse(newPath);
@@ -200,15 +228,15 @@ function processMoveOrRename(oldPath, newPath) {
         
         if (stats.isFile()) {
             if (isRename) {
-                sharedState.projectManager.renameFile(oldPath, newPath);
+                projectManager.renameFile(oldPath, newPath);
             } else {
-                sharedState.projectManager.moveFile(oldPath, newPath);
+                projectManager.moveFile(oldPath, newPath);
             }
         } else if (stats.isDirectory()) {
             if (isRename) {
-                sharedState.projectManager.renameDirectory(oldPath, newPath);
+                projectManager.renameDirectory(oldPath, newPath);
             } else {
-                sharedState.projectManager.moveDirectory(oldPath, newPath);
+                projectManager.moveDirectory(oldPath, newPath);
             }
         }
         return true;
@@ -219,10 +247,17 @@ function processMoveOrRename(oldPath, newPath) {
 }
 
 /**
- * Checks whether Storyteller currently tracks a file or directory at this path
+ * Checks if a path is inside a .storyteller directory (of any project)
  */
-function isTrackedPath(p) {
-    const pm = sharedState.projectManager;
+function isInStorytellerDir(filePath) {
+    return filePath.split(path.sep).includes(STORYTELLER_DIR);
+}
+
+/**
+ * Checks whether the project currently tracks a file or directory at this path
+ */
+function isTrackedPath(project, p) {
+    const pm = project.projectManager;
     const fsm = pm.fileSystemManager;
     try {
         fsm.getFileInfoFromFilePath(pm.pathHelper.normalizeFilePath(p));
@@ -236,14 +271,20 @@ function isTrackedPath(p) {
 }
 
 /**
- * Checks if a path is inside the .storyteller directory
+ * If a new folder named 'project...' appeared directly inside a workspace
+ * folder, start a Storyteller project for it. Other folders are opt-in.
  */
-function isInStorytellerDir(filePath) {
-    const storytellerPath = path.join(
-        vscode.workspace.workspaceFolders[0].uri.fsPath, 
-        STORYTELLER_DIR
-    );
-    return filePath.startsWith(storytellerPath);
+function maybeStartProjectForNewFolder(folderPath) {
+    const workspaceFolders = vscode.workspace.workspaceFolders || [];
+    const isDirectChild = workspaceFolders.some(folder => path.dirname(folderPath) === folder.uri.fsPath);
+    if (!isDirectChild || !PROJECT_FOLDER_PATTERN.test(path.basename(folderPath))) return;
+
+    try {
+        if (!fs.statSync(folderPath).isDirectory()) return;
+    } catch (err) {
+        return; //already gone
+    }
+    sharedState.autoStartProject(folderPath);
 }
 
 /*****************************************************************************
@@ -254,19 +295,17 @@ function isInStorytellerDir(filePath) {
  * Handles text changes in the editor
  */
 function handleTextEditorChange(event) {
-    if (!sharedState.isActive) return;
-
     const filePath = event.document.fileName;
-    const workspacePath = vscode.workspace.workspaceFolders[0].uri.fsPath;
 
-    // Only track changes in the workspace
-    if (!filePath.startsWith(workspacePath)) return;
+    // Only track changes in a file that belongs to a Storyteller project
+    const project = sharedState.getProjectForPath(filePath);
+    if (!project) return;
 
     // Ignore changes in .storyteller directory
     if (isInStorytellerDir(filePath)) return;
 
     for (const change of event.contentChanges) {
-        processChange(filePath, change);
+        processChange(project.projectManager, filePath, change);
     }
 }
 
@@ -275,32 +314,32 @@ function handleTextEditorChange(event) {
  * @param {string} filePath - Path to the file being edited
  * @param {Object} change - VS Code change object
  */
-function processChange(filePath, change) {
+function processChange(projectManager, filePath, change) {
     const isDelete = change.text.length === 0;
     const hasSelectedText = change.rangeLength > 0;
     
     if (isDelete) {
         // Pure deletion
-        processDelete(filePath, change);
+        processDelete(projectManager, filePath, change);
     } else {
         // Insert (possibly replacing selected text)
         if (hasSelectedText) {
             // First delete the selected text
-            processDelete(filePath, change);
+            processDelete(projectManager, filePath, change);
         }
-        processInsert(filePath, change);
+        processInsert(projectManager, filePath, change);
     }
 }
 
 /**
  * Processes a text deletion
  */
-function processDelete(filePath, change) {
+function processDelete(projectManager, filePath, change) {
     const numCharacters = change.rangeLength;
     const startLine = change.range.start.line;
     const startColumn = change.range.start.character;
     
-    sharedState.projectManager.handleDeletedText(
+    projectManager.handleDeletedText(
         filePath, 
         startLine, 
         startColumn, 
@@ -311,7 +350,7 @@ function processDelete(filePath, change) {
 /**
  * Processes a text insertion
  */
-function processInsert(filePath, change) {
+function processInsert(projectManager, filePath, change) {
     const newText = change.text;
     const startLine = change.range.start.line;
     const startColumn = change.range.start.character;
@@ -323,7 +362,7 @@ function processInsert(filePath, change) {
         clipboardData.activePaste = false;
     }
     
-    sharedState.projectManager.handleInsertedText(
+    projectManager.handleInsertedText(
         filePath, 
         newText, 
         startLine, 

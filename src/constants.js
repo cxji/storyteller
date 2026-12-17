@@ -15,6 +15,9 @@ const PLAYBACK_COMMENT_URL = `${PLAYBACK_URL}/playback.html?comment=true`;
  * Timing Constants (in milliseconds)
  */
 const MOVE_DETECTION_WINDOW_MS = 50;
+//folders directly inside the workspace whose names start with this get a
+//Storyteller project automatically (any other folder is opt-in)
+const PROJECT_FOLDER_PATTERN = /^project/i;
 const STATUS_BAR_MESSAGE_TIMEOUT_MS = 5000;
 const STARTUP_DELAY_MS = 1;
 const IGNORE_FILE_DEBOUNCE_MS = 3000;
@@ -94,6 +97,12 @@ const STATUS_BAR = {
         tooltip: 'Storyteller is recording changes',
         command: COMMANDS.PLAYBACK_NO_COMMENT,
         showMarkerButton: true
+    },
+    UNTRACKED: {
+        text: '$(warning) Not in a Storyteller project',
+        tooltip: 'Changes to this file are not being recorded because it is not inside a Storyteller project. Click to start tracking a folder.',
+        command: COMMANDS.START,
+        warning: true
     },
     MARKER_BUTTON: {
         text: '$(bookmark) Add Marker',
@@ -210,6 +219,7 @@ module.exports = {
     PROJECT_ZIP_NAME,
     PLAYBACK_ZIP_NAME,
     CONFIG_NAMESPACE,
+    PROJECT_FOLDER_PATTERN,
     CONFIG_OPENAI_API_KEY,
     COMMANDS,
     STATUS_BAR,

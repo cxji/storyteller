@@ -605,7 +605,7 @@ async function addPlaybackToBook(state, context) {
             // Copy media files
             progress.report({ message: 'Copying media files...' });
 
-            const projectDirPath = vscode.workspace.workspaceFolders[0].uri.fsPath;
+            const projectDirPath = state.currentProject.dir;
             copyMediaFiles(projectDirPath, playbackDir);
 
             // Update book.json
@@ -930,7 +930,7 @@ pages:
             // Copy media files
             progress.report({ message: 'Copying media files...' });
 
-            const projectDirPath = vscode.workspace.workspaceFolders[0].uri.fsPath;
+            const projectDirPath = state.currentProject.dir;
             copyMediaFiles(projectDirPath, playbackPath);
 
             vscode.window.showInformationMessage(`${MESSAGES.STANDALONE_CREATED} at ${playbackPath} view the README.md in that folder for deployment instructions.`);

@@ -8,43 +8,63 @@ const utilities = require('../utilities.js');
  * This class is responsible for handling files and directories that should 
  * be ignored by storyteller. The user can (optionally) include a 
  * specification of files and directories to be ignored in a /st-ignore.json 
- * file in the storyteller project directory. 
+ * file in the storyteller project directory. When several projects live in
+ * one folder, an st-ignore.json in that folder holds rules shared by all of
+ * them.
  */
 class IgnorePath {
-    constructor(fullPathOfWorkspace) {
-        //full path to the file that holds the st-ignore.json data if it is present
-        const fullPathToStorytellerIgnoreFile = path.join(fullPathOfWorkspace, 'st-ignore.json');
-        
-        //check to see if the st-ignore.json file exists
-        if(fs.existsSync(fullPathToStorytellerIgnoreFile)) {
-            try {
-                //read the file and parse the data inside it into JSON
-                this.stIgnoreData = JSON.parse(fs.readFileSync(fullPathToStorytellerIgnoreFile, 'utf8'));
+    constructor(fullPathOfWorkspace, sharedIgnoreDirPath = null) {
+        //the rules in the project's own st-ignore.json
+        const projectData = this.readIgnoreFile(path.join(fullPathOfWorkspace, 'st-ignore.json'));
+        //optional rules shared by every project (an st-ignore.json in the folder
+        //that holds the projects), they apply to each project's own paths
+        const sharedData = sharedIgnoreDirPath && sharedIgnoreDirPath !== fullPathOfWorkspace ?
+            this.readIgnoreFile(path.join(sharedIgnoreDirPath, 'st-ignore.json')) : null;
 
-                //handle the case of missing properties in the json file
-                if(!this.stIgnoreData.ignoredFileExtensions) {
-                    this.stIgnoreData.ignoredFileExtensions = [];
+        //if there are rules from either file
+        if(projectData || sharedData) {
+            //the project's rules are added to the shared ones
+            this.stIgnoreData = {
+                ignoredFileExtensions: [],
+                ignoredFiles: [],
+                ignoredDirectories: []
+            };
+            for(const data of [sharedData, projectData]) {
+                if(data) {
+                    this.stIgnoreData.ignoredFileExtensions.push(...data.ignoredFileExtensions);
+                    this.stIgnoreData.ignoredFiles.push(...data.ignoredFiles);
+                    this.stIgnoreData.ignoredDirectories.push(...data.ignoredDirectories);
                 }
-
-                if(!this.stIgnoreData.ignoredFiles) {
-                    this.stIgnoreData.ignoredFiles = [];
-                }
-
-                if(!this.stIgnoreData.ignoredDirectories) {
-                    this.stIgnoreData.ignoredDirectories = [];
-                }
-
-                //make sure that the directory paths are normalized
-                this.stIgnoreData.ignoredDirectories = this.stIgnoreData.ignoredDirectories.map(dirPath => {
-                    return utilities.addEndingPathSeparator(utilities.normalizeSeparators(dirPath));
-                });
-                
-                //indicate that there is ignore data for this project
-                this.stIgnoreFileIsPresent = true;
-            } catch (ex) { 
-                //st-ignore.json can't be read or is not well-formed json
-                throw new Error('st-ignore file cannot be read or is malformed JSON');
             }
+
+            //indicate that there is ignore data for this project
+            this.stIgnoreFileIsPresent = true;
+        }
+    }
+    /*
+     * Reads and cleans up an st-ignore.json file. Returns null if there is no
+     * file and throws if it is malformed.
+     */
+    readIgnoreFile(fullPathToIgnoreFile) {
+        if(!fs.existsSync(fullPathToIgnoreFile)) {
+            return null;
+        }
+        try {
+            //read the file and parse the data inside it into JSON
+            const data = JSON.parse(fs.readFileSync(fullPathToIgnoreFile, 'utf8'));
+
+            //handle the case of missing properties in the json file
+            data.ignoredFileExtensions = data.ignoredFileExtensions || [];
+            data.ignoredFiles = data.ignoredFiles || [];
+
+            //make sure that the directory paths are normalized
+            data.ignoredDirectories = (data.ignoredDirectories || []).map(dirPath => {
+                return utilities.addEndingPathSeparator(utilities.normalizeSeparators(dirPath));
+            });
+            return data;
+        } catch (ex) { 
+            //st-ignore.json can't be read or is not well-formed json
+            throw new Error(`st-ignore file cannot be read or is malformed JSON (${fullPathToIgnoreFile})`);
         }
     }
     /*

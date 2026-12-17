@@ -23,6 +23,8 @@ let extensionState = null;
  * @param {Object} state - Shared extension state
  */
 function initializeClipboard(context, state) {
+    //the overrides are registered once and serve every project in the window
+    if (extensionState) return;
     extensionState = state;
     //register command overrides to capture selections for copy/cut operations 
     //and mark pastes
@@ -35,6 +37,7 @@ function initializeClipboard(context, state) {
  * Disposes clipboard command overrides
  */
 function disposeClipboard() {
+    extensionState = null;
     if (copyDisposable) {
         copyDisposable.dispose();
         copyDisposable = null;
@@ -217,12 +220,16 @@ function saveSelectionToClipboardData() {
  * @returns {Array} Array of insert events
  */
 function getSelectedEvents() {
-    if (!extensionState || !extensionState.isActive || !extensionState.projectManager) {
+    if (!extensionState) {
         return [];
     }
     
     const editor = vscode.window.activeTextEditor;
     if (!editor) return [];
+
+    //the project that owns the file being edited (none if it isn't in a project)
+    const project = extensionState.getProjectForPath(editor.document.fileName);
+    if (!project) return [];
     
     let start = editor.selection.start;
     let end = editor.selection.end;
@@ -236,9 +243,9 @@ function getSelectedEvents() {
     
     try {
         //get the file info from the Storyteller project manager
-        const filePath = extensionState.projectManager.pathHelper.normalizeFilePath(editor.document.fileName);
+        const filePath = project.projectManager.pathHelper.normalizeFilePath(editor.document.fileName);
         //get the file which contains the events currently in the editor
-        const file = extensionState.projectManager.fileSystemManager.getFileInfoFromFilePath(filePath);
+        const file = project.projectManager.fileSystemManager.getFileInfoFromFilePath(filePath);
         
         if (!file) return [];
         //get the events for the selection range

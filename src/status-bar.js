@@ -36,6 +36,8 @@ function updateStatusBar(config) {
     item.text = config.text;
     item.tooltip = config.tooltip;
     item.command = config.command;
+    //a warning shows with the status bar's warning color
+    item.backgroundColor = config.warning ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
 
     //the add marker button is only available while Storyteller is active
     if (config.showMarkerButton) {

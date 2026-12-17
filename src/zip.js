@@ -15,7 +15,7 @@ async function zipProject(state) {
     const destinationFolder = await promptForDestination('Save ' + PROJECT_ZIP_NAME);
     if (!destinationFolder) return;
     
-    const projectDirPath = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const projectDirPath = state.currentProject.dir;
     const zipPath = path.join(destinationFolder, PROJECT_ZIP_NAME);
     
     await vscode.window.withProgress({
@@ -58,7 +58,7 @@ async function zipViewablePlayback(state) {
     const destinationFolder = await promptForDestination('Save ' + PLAYBACK_ZIP_NAME);
     if (!destinationFolder) return;
     
-    const projectDirPath = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const projectDirPath = state.currentProject.dir;
     const zipPath = path.join(destinationFolder, PLAYBACK_ZIP_NAME);
     
     await vscode.window.withProgress({

@@ -23,8 +23,10 @@ const DBAbstraction = require('./DBAbstraction.js');
  * data to disk.
  */
 class ProjectManager {
-    constructor(projDirPath, stDirPath, version, openaiApiKey) {
+    constructor(projDirPath, stDirPath, version, openaiApiKey, sharedIgnoreDirPath = null) {
         this.projectDirPath = projDirPath;
+        //folder with an st-ignore.json shared by every project in it (optional)
+        this.sharedIgnoreDirPath = sharedIgnoreDirPath;
         this.storytellerDirPath = path.join(projDirPath, stDirPath);
         this.db = null;
         this.project = {};
@@ -55,10 +57,12 @@ class ProjectManager {
                 this.pathHelper = new PathHelper(this.projectDirPath);
 
                 //read in the st-ignore file (if there is one)
-                this.ignorePath = new IgnorePath(this.projectDirPath);
+                this.ignorePath = new IgnorePath(this.projectDirPath, this.sharedIgnoreDirPath);
 
-                //create an http server to listen for editors and playbacks
-                this.httpServer = new HttpServer(this, this.openaiApiKey);
+                //the http server for playbacks is only started when a playback is
+                //opened (see startPlaybackServer) so that several projects can be
+                //tracked at once but only one playback is served at a time
+                this.httpServer = null;
                 
                 if(isNewProject) {
                     //create the initial data
@@ -115,8 +119,8 @@ class ProjectManager {
      * Writes all data to the file system.
      */
     stopStoryteller() {
-        //stop the http server
-        this.httpServer.close();
+        //stop the http server (if a playback was opened)
+        this.stopPlaybackServer();
         
         //stop the event timer and write the events to the db
         clearInterval(this.eventTimer);
@@ -833,7 +837,29 @@ class ProjectManager {
     }
 
     reloadIgnorePath() {
-        this.ignorePath = new IgnorePath(this.projectDirPath);
+        this.ignorePath = new IgnorePath(this.projectDirPath, this.sharedIgnoreDirPath);
+    }
+
+    //--playback server
+    /*
+     * Starts the http server for this project's playback if it isn't running.
+     * Resolves to true if the server is up.
+     */
+    async startPlaybackServer() {
+        if(!this.httpServer) {
+            this.httpServer = new HttpServer(this, this.openaiApiKey);
+        }
+        return this.httpServer.ready;
+    }
+
+    /*
+     * Stops the http server for this project's playback.
+     */
+    stopPlaybackServer() {
+        if(this.httpServer) {
+            this.httpServer.close();
+            this.httpServer = null;
+        }
     }
 
     //--markers

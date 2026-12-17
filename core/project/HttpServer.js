@@ -44,7 +44,17 @@ class HttpServer {
         this.createRoutes(app);
 
         //create a server listening on the storyteller port
-        this.server = app.listen(HTTP_SERVER_PORT, () => console.log('The storyteller http server is up and running...'));
+        //ready resolves once the server is listening (or has failed to, e.g. the port is in use)
+        this.ready = new Promise(resolve => {
+            this.server = app.listen(HTTP_SERVER_PORT, () => {
+                console.log('The storyteller http server is up and running...');
+                resolve(true);
+            });
+            this.server.on('error', err => {
+                console.error(`The storyteller http server could not start on port ${HTTP_SERVER_PORT}: ${err.message}`);
+                resolve(false);
+            });
+        });
     }
 
     /*

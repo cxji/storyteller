@@ -77,6 +77,37 @@ class ServerProxy {
     }
   }
 
+  //save a marker (checkpoint) on the server, returns the saved marker
+  async sendNewMarkerToServer(eventId, label) {
+    try {
+      const response = await fetch('/marker', {
+        method: 'POST',
+        body: JSON.stringify({eventId, label}),
+        headers: {'Content-Type': 'application/json'}
+      });
+      if (response.ok) {
+        return await response.json();
+      }
+    } catch (error) {
+      console.log('Error with the marker POST');
+    }
+    return null;
+  }
+
+  async deleteMarkerFromServer(markerId) {
+    try {
+      const response = await fetch('/marker', {
+        method: 'DELETE',
+        body: JSON.stringify({id: markerId}),
+        headers: {'Content-Type': 'application/json'}
+      });
+      return response.ok;
+    } catch (error) {
+      console.log('Error with the marker DELETE');
+    }
+    return false;
+  }
+
   //delete a comment from the server
   async deleteCommentFromServer(comment) {
     try {

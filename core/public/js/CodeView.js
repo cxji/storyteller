@@ -660,7 +660,7 @@ class CodeView extends HTMLElement {
 
   //drops a personal marker at the current playback position, or removes it if
   //one is already there (so the viewer can jump straight back to this point)
-  toggleViewerMarker = () => {
+  toggleViewerMarker = async () => {
     //the per-viewer local storage manager is made globally available by the app
     const storage = window.storytellerLocalStorage;
     if(!storage) {
@@ -677,6 +677,31 @@ class CodeView extends HTMLElement {
       return;
     }
     const currentEventId = currentEvent.id;
+
+    //When the author is running the playback, markers are saved with the
+    //project (so they are included when the playback is zipped and shared).
+    if(this.playbackEngine.playbackData.isEditable) {
+      const playbackData = this.playbackEngine.playbackData;
+      playbackData.markers = playbackData.markers || [];
+      const serverProxy = new ServerProxy();
+      const existing = playbackData.markers.find(marker => marker.eventId === currentEventId);
+      if(existing) {
+        if(await serverProxy.deleteMarkerFromServer(existing.id)) {
+          playbackData.markers = playbackData.markers.filter(marker => marker.id !== existing.id);
+        }
+      } else {
+        const label = window.prompt('Marker label (optional) — a note about this point:', '');
+        if(label === null) {
+          return;
+        }
+        const saved = await serverProxy.sendNewMarkerToServer(currentEventId, label);
+        if(saved) {
+          playbackData.markers.push(saved);
+        }
+      }
+      this.updateForViewerMarkersChanged();
+      return;
+    }
 
     //toggle: remove an existing marker here, otherwise add one (optional label)
     if(storage.getMarker(currentEventId)) {

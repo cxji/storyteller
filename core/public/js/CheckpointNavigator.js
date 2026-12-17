@@ -126,15 +126,17 @@ class CheckpointNavigator extends HTMLElement {
       source.textContent = isAuthor ? 'author' : 'yours';
       row.appendChild(source);
 
-      //viewers can remove their own markers (not the author's)
-      if(!isAuthor) {
+      //viewers can remove their own markers; the author (running the editable
+      //playback) can remove the saved ones
+      const canDelete = !isAuthor || this.playbackEngine.playbackData.isEditable;
+      if(canDelete) {
         const deleteButton = document.createElement('button');
         deleteButton.classList.add('deleteMarker');
         deleteButton.textContent = '✕';
         deleteButton.setAttribute('title', 'Remove this marker');
         deleteButton.addEventListener('click', event => {
           event.stopPropagation();
-          this.deleteViewerMarker(marker.eventId);
+          this.deleteViewerMarker(marker);
         });
         row.appendChild(deleteButton);
       }
@@ -159,10 +161,17 @@ class CheckpointNavigator extends HTMLElement {
     this.dispatchEvent(event);
   }
 
-  deleteViewerMarker(eventId) {
-    const storage = window.storytellerLocalStorage;
-    if(storage) {
-      storage.deleteMarker(eventId);
+  async deleteViewerMarker(marker) {
+    if(marker.source === 'author') {
+      const playbackData = this.playbackEngine.playbackData;
+      if(await new ServerProxy().deleteMarkerFromServer(marker.id)) {
+        playbackData.markers = (playbackData.markers || []).filter(m => m.id !== marker.id);
+      }
+    } else {
+      const storage = window.storytellerLocalStorage;
+      if(storage) {
+        storage.deleteMarker(marker.eventId);
+      }
     }
     //let the rest of the page (slider pips) know the markers changed
     const event = new CustomEvent('viewer-markers-changed', { bubbles: true, composed: true });

@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const JSZip = require('jszip');
 
-const { STORYTELLER_DIR, PROJECT_ZIP_NAME, PLAYBACK_ZIP_NAME, ZIP_OPTIONS } = require('./constants');
+const { STORYTELLER_DIR, ZIP_OPTIONS } = require('./constants');
 
 /**
  * Creates a zip file of the entire Storyteller project
@@ -12,11 +12,11 @@ const { STORYTELLER_DIR, PROJECT_ZIP_NAME, PLAYBACK_ZIP_NAME, ZIP_OPTIONS } = re
 async function zipProject(state) {
     if (!state.isActive) return;
     
-    const destinationFolder = await promptForDestination('Save ' + PROJECT_ZIP_NAME);
-    if (!destinationFolder) return;
-    
     const projectDirPath = state.currentProject.dir;
-    const zipPath = path.join(destinationFolder, PROJECT_ZIP_NAME);
+    const zipPath = await promptForZipPath(projectDirPath, 'project', 'Save project zip');
+    if (!zipPath) return;
+    const destinationFolder = path.dirname(zipPath);
+    const zipName = path.basename(zipPath);
     
     await vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
@@ -40,7 +40,7 @@ async function zipProject(state) {
             
             await writeZipToDisk(zip, zipPath);
             
-            vscode.window.showInformationMessage(`Created ${PROJECT_ZIP_NAME} in ${destinationFolder}. You can share this file with others.`);
+            vscode.window.showInformationMessage(`Created ${zipName} in ${destinationFolder}. You can share this file with others.`);
         } catch (err) {
             console.error('Error creating project zip:', err);
             vscode.window.showErrorMessage(`Failed to create zip: ${err.message}`);
@@ -55,11 +55,11 @@ async function zipProject(state) {
 async function zipViewablePlayback(state) {
     if (!state.isActive) return;
     
-    const destinationFolder = await promptForDestination('Save ' + PLAYBACK_ZIP_NAME);
-    if (!destinationFolder) return;
-    
     const projectDirPath = state.currentProject.dir;
-    const zipPath = path.join(destinationFolder, PLAYBACK_ZIP_NAME);
+    const zipPath = await promptForZipPath(projectDirPath, 'playback', 'Save playback zip');
+    if (!zipPath) return;
+    const destinationFolder = path.dirname(zipPath);
+    const zipName = path.basename(zipPath);
     
     await vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
@@ -82,7 +82,7 @@ async function zipViewablePlayback(state) {
             await writeZipToDisk(zip, zipPath);
             
             vscode.window.showInformationMessage(
-                `Created ${PLAYBACK_ZIP_NAME} in ${destinationFolder}. You can share this file with others.`
+                `Created ${zipName} in ${destinationFolder}. You can share this file with others.`
             );
         } catch (err) {
             console.error('Error creating playback zip:', err);
@@ -167,7 +167,7 @@ function zipPlaybackHelper(projectDirPath, zip, projectManager, token) {
     
     // Add the playback data
     const loadPlaybackDataString = projectManager.getPlaybackData(false);
-    zip.file('js/loadPlayback.js', loadPlaybackDataString);
+    zip.file('js/playback.js', loadPlaybackDataString);
     
     // Add media files
     addMediaToZip(projectDirPath, 'images', zip);
@@ -243,25 +243,32 @@ function addMediaToZip(projectDirPath, mediaType, zip) {
  *****************************************************************************/
 
 /**
- * Prompts user to select a destination folder
- * @param {string} buttonLabel - Label for the save button
- * @returns {string|null} Selected folder path or null if cancelled
+ * Lets the user choose the file name and folder for the playback zip
+ * @param {string} projectDirPath - Project directory (used for a default name)
+ * @param {string} kind - 'project' or 'playback' (used in the default name)
+ * @param {string} saveLabel - Label for the save button
+ * @returns {string|null} Chosen zip path or null if cancelled
  */
-async function promptForDestination(buttonLabel) {
-    const folders = await vscode.window.showOpenDialog({
-        canSelectFiles: false,
-        canSelectFolders: true,
-        canSelectMany: false,
-        defaultUri: vscode.workspace.workspaceFolders[0].uri,
-        openLabel: buttonLabel,
-        title: 'Choose a folder to store the zip file'
+async function promptForZipPath(projectDirPath, kind, saveLabel) {
+    const defaultName = `${path.basename(projectDirPath)}-${kind}.zip`;
+    const workspaceFolders = vscode.workspace.workspaceFolders;
+    const defaultDir = workspaceFolders && workspaceFolders.length > 0 ? workspaceFolders[0].uri.fsPath : projectDirPath;
+
+    const chosen = await vscode.window.showSaveDialog({
+        defaultUri: vscode.Uri.file(path.join(defaultDir, defaultName)),
+        filters: { 'Zip files': ['zip'] },
+        saveLabel: saveLabel,
+        title: `Choose a name and folder for the ${kind} zip`
     });
-    
-    if (!folders || folders.length === 0) {
+    if (!chosen) {
         return null;
     }
-    
-    return folders[0].fsPath;
+
+    let zipPath = chosen.fsPath;
+    if (!zipPath.toLowerCase().endsWith('.zip')) {
+        zipPath += '.zip';
+    }
+    return zipPath;
 }
 
 /**

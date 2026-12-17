@@ -321,6 +321,21 @@ class HttpServer {
             res.sendStatus(200);
         });
 
+        //markers (checkpoints) dropped from the playback viewer
+        app.post('/marker', (req, res) => {
+            const {eventId, label} = req.body;
+            if(!eventId) {
+                res.status(400).send('An event id is required.');
+                return;
+            }
+            res.json(this.projectManager.addMarkerAtEvent(eventId, label));
+        });
+
+        app.delete('/marker', (req, res) => {
+            this.projectManager.deleteMarker(req.body.id);
+            res.sendStatus(200);
+        });
+
         //for serving images
         app.get('/media/images/:filePath', (req, res) => {
             const imageData = this.projectManager.getMediaFile(utilities.replaceSpacesWithDashes(req.path.substring(1)));

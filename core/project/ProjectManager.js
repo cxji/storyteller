@@ -905,15 +905,25 @@ class ProjectManager {
             return null;
         }
 
+        return this.addMarkerAtEvent(lastEvent.id, label);
+    }
+
+    //Adds a marker at a specific event (used by the playback viewer)
+    addMarkerAtEvent(eventId, label) {
         const marker = {
             id: crypto.randomUUID(),
-            eventId: lastEvent.id,
-            label: label,
+            eventId: eventId,
+            label: label || '',
             timestamp: new Date().getTime()
         };
         this.markers.push(marker);
         this.writeMarkers();
         return marker;
+    }
+
+    deleteMarker(markerId) {
+        this.markers = this.markers.filter(marker => marker.id !== markerId);
+        this.writeMarkers();
     }
 
     //--events

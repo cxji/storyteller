@@ -4,6 +4,19 @@ All notable changes to the "test-extension" extension will be documented in this
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [1.3.5]
+
+- "Zip and share playback" and "Zip project" now open a save dialog so the file name and folder can be chosen (default: `<project folder>-playback.zip` / `<project folder>-project.zip`)
+
+## [1.3.4]
+
+- Checkpoints dropped in the playback while running it from VS Code are now saved with the project, so they are included in "Zip and share playback"
+- Saved checkpoints can be removed from the Checkpoints tab while running the playback from VS Code
+
+## [1.3.3]
+
+- Fixed "Zip and share playback" producing a blank page: the playback data file is now saved as `js/playback.js`, which is what `index.html` loads
+
 ## [1.3.2]
 
 - The playback viewer opens on the Checkpoints tab and keeps the viewer's chosen tab when the left pane refreshes

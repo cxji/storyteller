@@ -2,7 +2,7 @@
     "name": "storyteller-fork",
     "displayName": "storyteller",
     "description": "Plugin that allows devs to tell stories about how their code has evolved.",
-    "version": "1.3.2",
+    "version": "1.3.5",
     "publisher": "cxji",
     "repository": {
         "type": "git",
